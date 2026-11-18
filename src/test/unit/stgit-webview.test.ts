@@ -2,7 +2,9 @@ import * as assert from "assert";
 import { readFileSync } from "fs";
 import * as path from "path";
 import * as vm from "vm";
+import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
+import * as runtime from "react/jsx-runtime";
 import { stgitWebviewHtml } from "../../stgit-webview";
 import type { StGitViewState } from "../../stgit-webview";
 
@@ -112,7 +114,7 @@ suite("StGit webview", () => {
                     },
                 ],
             };
-            const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: { ...state, rows: [...state.rows] } } }));
+            const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
             render();
             await until(() => !!dom.window.document.querySelector('tr[data-path="file-a"]'));
             assert.deepStrictEqual(restoredScroll, [60]);
@@ -180,6 +182,145 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(messages.at(-1), { type: "submit", body: "Draft text" });
             editor.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
             assert.deepStrictEqual(messages.at(-1), { type: "cancel" });
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("only renders changed sections, files, selections and page regions", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string }[] = [];
+        const renderedRows: string[] = [];
+        const renderedRegions: string[] = [];
+        const track = (create: typeof runtime.jsx) => (type: Parameters<typeof runtime.jsx>[0], props: Record<string, unknown>, key?: string) => {
+            if (type === "tr" && props["data-patch-id"]) {
+                renderedRows.push(`${props["data-patch-id"]}:${props["data-path"] ?? ""}`);
+            }
+            if (type === "header" || type === "thead" || type === "textarea" || type === "table") {
+                renderedRegions.push(type);
+            }
+            return create(type, props, key);
+        };
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: { type: string }) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => undefined,
+                setState: () => undefined,
+            }),
+            require: (id: string) => {
+                assert.strictEqual(id, "react/jsx-runtime");
+                return { ...runtime, jsx: track(runtime.jsx), jsxs: track(runtime.jsxs) };
+            },
+        });
+        const script = buildSync({
+            absWorkingDir: path.resolve(__dirname, "../../.."),
+            entryPoints: ["src/webview/index.tsx"],
+            bundle: true,
+            format: "iife",
+            jsx: "automatic",
+            define: { "process.env.NODE_ENV": '"production"' },
+            external: ["react/jsx-runtime"],
+            loader: { ".css": "empty" },
+            write: false,
+        }).outputFiles[0].text;
+        try {
+            dom.window.eval(script);
+            await until(() => messages.some((message) => message.type === "ready"));
+            const state: StGitViewState = {
+                branch: "feature/incremental-rendering",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "+:patch-a" },
+                loading: false,
+                editing: null,
+                rows: ["patch-a", "patch-b"].map((name) => ({
+                    id: `+:${name}`,
+                    kind: "+",
+                    symbol: "+",
+                    description: name,
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    files: [{ path: `${name}.ts`, name: `${name}.ts`, status: "Modified", kind: "M", highlighted: false }],
+                })),
+            };
+            const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 4);
+            const unrelated = dom.window.document.querySelector('tr[data-path="patch-b.ts"]');
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+
+            state.rows[0].expanded = false;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 3);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
+            assert.deepStrictEqual(renderedRegions, ["table"]);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
+
+            renderedRows.length = 0;
+            state.rows[0].expanded = true;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 4);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:", "+:patch-a:patch-a.ts"]);
+
+            renderedRows.length = 0;
+            state.rows[0].marked = true;
+            render();
+            await until(() => !!dom.window.document.querySelector('[aria-label="Unmark patch"]'));
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Unmark patch"]')!.click();
+            assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.unmarkPatch" });
+
+            renderedRows.length = 0;
+            state.rows[0].files[0].status = "Added";
+            render();
+            await until(() => dom.window.document.querySelector('tr[data-path="patch-a.ts"]')?.textContent?.endsWith("Added") ?? false);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:patch-a.ts"]);
+
+            renderedRows.length = 0;
+            unrelated!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+            await until(() => unrelated!.getAttribute("aria-selected") === "true");
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:", "+:patch-b:patch-b.ts"]);
+            assert.strictEqual(dom.window.document.activeElement, unrelated);
+
+            renderedRows.length = 0;
+            state.selected = { patchId: "+:patch-b", path: "patch-b.ts" };
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            assert.deepStrictEqual(renderedRows, []);
+            assert.strictEqual(dom.window.document.activeElement, unrelated);
+
+            state.editing = { kind: "create", body: "Initial draft" };
+            render();
+            await until(() => !!dom.window.document.querySelector("textarea"));
+            const editor = dom.window.document.querySelector<HTMLTextAreaElement>("textarea")!;
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value")!.set!;
+            setter.call(editor, "Updated draft");
+            editor.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+            await until(() => renderedRegions.includes("textarea"));
+            assert.deepStrictEqual(renderedRows, []);
+            assert.deepStrictEqual(renderedRegions, ["textarea"]);
+
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            state.rows[0].expanded = false;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 3);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
+            assert.deepStrictEqual(renderedRegions, ["table"]);
+            assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
+            assert.strictEqual(editor.value, "Updated draft");
+            assert.strictEqual(dom.window.document.activeElement, editor);
         } finally {
             dom.window.close();
         }

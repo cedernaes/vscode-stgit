@@ -1,8 +1,10 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { StGitViewRow, StGitViewState } from "../stgit-webview";
 
 type Selection = StGitViewState["selected"];
+type ViewFile = StGitViewRow["files"][number];
+type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
 type ExtensionMessage =
     { type: "ready" | "cancel" } | { type: "select"; patchId: string; path?: string } | { type: "command"; command: string } | { type: "draft" | "submit"; body: string };
 
@@ -17,6 +19,7 @@ declare function acquireVsCodeApi(): {
 };
 
 const api = acquireVsCodeApi();
+const command = (command: string) => api.postMessage({ type: "command", command });
 
 function matchesSelection(row: HTMLTableRowElement, selection: Selection): boolean {
     return row.dataset.patchId === selection.patchId && row.dataset.path === selection.path;
@@ -89,11 +92,11 @@ export function App() {
         }
     }, [state, selected]);
 
-    function choose(selection: Selection, row?: HTMLTableRowElement) {
+    const choose = useCallback<Choose>((selection, row) => {
         setSelected(selection);
         row?.focus();
         api.postMessage({ type: "select", ...selection });
-    }
+    }, []);
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
@@ -128,14 +131,180 @@ export function App() {
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [state?.editing, selected, draft]);
+    }, [state?.editing, selected, draft, choose]);
 
-    function patchRow(patch: StGitViewRow) {
-        const isSelected = selected.patchId === patch.id && selected.path === undefined;
+    return (
+        <>
+            <ViewHeader
+                branch={state?.branch ?? "StGit"}
+                submodule={state?.submodule ?? ""}
+                loading={state?.loading ?? false}
+                notice={state?.notice ?? ""}
+                noticeCommand={state?.noticeCommand ?? ""}
+            />
+            <PatchTable rows={state?.rows} selected={selected} choose={choose} />
+            {state?.editing && <Composer kind={state.editing.kind} draft={draft} setDraft={setDraft} messageRef={messageRef} />}
+        </>
+    );
+}
+
+const ViewHeader = memo(function ViewHeader({
+    branch,
+    submodule,
+    loading,
+    notice,
+    noticeCommand,
+}: Pick<StGitViewState, "branch" | "submodule" | "loading" | "notice" | "noticeCommand">) {
+    return (
+        <>
+            <header>
+                {submodule && <div className="submodule">Submodule: {submodule}</div>}
+                <div className="heading">
+                    <div className="branch">{branch}</div>
+                    <span className={loading ? "loading active" : "loading"} role="status" aria-live="polite" title={loading ? "Running / refreshing..." : undefined}>
+                        <span className="spinner" aria-hidden="true" />
+                        <span className="visually-hidden">{loading ? "Running / refreshing..." : ""}</span>
+                    </span>
+                    <button className="tool" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
+                        <RotateCcw size={17} />
+                    </button>
+                    <button className="tool" title="Refresh patch (r)" aria-label="Refresh patch" onClick={() => command("stgit.refresh")}>
+                        <RefreshCw size={17} />
+                    </button>
+                    <button className="tool" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
+                        <Plus size={17} />
+                    </button>
+                    <button className="tool" title="StGit commands (h)" aria-label="StGit commands" onClick={() => command("stgit.help")}>
+                        <Ellipsis size={17} />
+                    </button>
+                </div>
+            </header>
+            {notice && (
+                <div className="notice">
+                    <span>{notice}</span>
+                    {noticeCommand && (
+                        <button className="tool" title={notice} aria-label={notice} onClick={() => command(noticeCommand)}>
+                            <ArrowUpRight size={17} />
+                        </button>
+                    )}
+                </div>
+            )}
+        </>
+    );
+});
+
+const Composer = memo(function Composer({
+    kind,
+    draft,
+    setDraft,
+    messageRef,
+}: {
+    kind: "create" | "edit";
+    draft: string;
+    setDraft: (draft: string) => void;
+    messageRef: Ref<HTMLTextAreaElement>;
+}) {
+    return (
+        <div className="composer">
+            <label htmlFor="message">Commit message</label>
+            <textarea
+                id="message"
+                ref={messageRef}
+                spellCheck
+                placeholder="Subject (50 chars), blank line, then body (72 chars per line)"
+                value={draft}
+                onChange={(event) => {
+                    setDraft(event.target.value);
+                    api.postMessage({ type: "draft", body: event.target.value });
+                }}
+            />
+            <div className="actions">
+                <button onClick={() => api.postMessage({ type: "cancel" })}>Cancel</button>
+                <button className="primary" onClick={() => api.postMessage({ type: "submit", body: draft })}>
+                    {kind === "edit" ? "Update" : "Commit"}
+                </button>
+            </div>
+        </div>
+    );
+});
+
+const tableHeading = (
+    <thead>
+        <tr>
+            <th scope="col" />
+            <th scope="col">Status</th>
+            <th scope="col">Patch / file</th>
+            <th scope="col">Files</th>
+        </tr>
+    </thead>
+);
+
+const PatchTable = memo(function PatchTable({ rows, selected, choose }: { rows?: StGitViewRow[]; selected: Selection; choose: Choose }) {
+    return (
+        <table aria-label="StGit patches and files">
+            {tableHeading}
+            <tbody>
+                {rows?.map((patch) => (
+                    <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} />
+                ))}
+            </tbody>
+        </table>
+    );
+});
+
+function sameFile(previous: ViewFile, next: ViewFile): boolean {
+    return (
+        previous.path === next.path && previous.name === next.name && previous.status === next.status && previous.kind === next.kind && previous.highlighted === next.highlighted
+    );
+}
+
+function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
+    return (
+        previous.id === next.id &&
+        previous.kind === next.kind &&
+        previous.symbol === next.symbol &&
+        previous.description === next.description &&
+        previous.expanded === next.expanded &&
+        previous.marked === next.marked &&
+        previous.empty === next.empty &&
+        previous.highlighted === next.highlighted &&
+        previous.files.length === next.files.length
+    );
+}
+
+const PatchSection = memo(
+    function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
+        return (
+            <>
+                <PatchRow patch={patch} isSelected={!!selected && selected.path === undefined} choose={choose} />
+                {patch.expanded &&
+                    (patch.files.length ? (
+                        patch.files.map((file) => <FileRow key={file.path} patchId={patch.id} file={file} isSelected={selected?.path === file.path} choose={choose} />)
+                    ) : (
+                        <tr className="empty">
+                            <td />
+                            <td />
+                            <td className="name" colSpan={2}>
+                                {patch.kind === "I" || patch.kind === "W" ? "No changes" : "No files"}
+                            </td>
+                        </tr>
+                    ))}
+            </>
+        );
+    },
+    (previous, next) =>
+        previous.choose === next.choose &&
+        previous.selected?.patchId === next.selected?.patchId &&
+        previous.selected?.path === next.selected?.path &&
+        samePatchHeader(previous.patch, next.patch) &&
+        previous.patch.files.every((file, index) => sameFile(file, next.patch.files[index])),
+);
+
+const PatchRow = memo(
+    function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
         const section = patch.kind === "H" ? "history" : patch.kind === "+" ? "applied" : patch.kind === "-" ? "popped" : patch.kind === "I" ? "index" : "work-tree";
         return (
             <tr
-                key={patch.id}
                 data-row="true"
                 data-patch-id={patch.id}
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
@@ -189,127 +358,35 @@ export function App() {
                 <td>{patch.files.length || ""}</td>
             </tr>
         );
-    }
+    },
+    (previous, next) => previous.choose === next.choose && previous.isSelected === next.isSelected && samePatchHeader(previous.patch, next.patch),
+);
 
-    function fileRows(patch: StGitViewRow) {
-        if (!patch.expanded) {
-            return null;
-        }
-        if (!patch.files.length) {
-            return (
-                <tr key={`${patch.id}:empty`} className="empty">
-                    <td />
-                    <td />
-                    <td className="name" colSpan={2}>
-                        {patch.kind === "I" || patch.kind === "W" ? "No changes" : "No files"}
-                    </td>
-                </tr>
-            );
-        }
-        return patch.files.map((file) => {
-            const row = { patchId: patch.id, path: file.path };
-            const isSelected = selected.patchId === patch.id && selected.path === file.path;
-            return (
-                <tr
-                    key={`${patch.id}:${file.path}`}
-                    data-row="true"
-                    data-patch-id={patch.id}
-                    data-path={file.path}
-                    data-kind={file.kind}
-                    className={`entry file${file.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
-                    tabIndex={isSelected ? 0 : -1}
-                    aria-selected={isSelected}
-                    title={`${file.status}: ${file.name}`}
-                    onClick={(event) => choose(row, event.currentTarget)}
-                    onDoubleClick={(event) => {
-                        choose(row, event.currentTarget);
-                        api.postMessage({ type: "command", command: "stgit.toggleExpand" });
-                    }}
-                >
-                    <td />
-                    <td className="symbol">{file.kind}</td>
-                    <td className="name">{file.name}</td>
-                    <td>{file.status}</td>
-                </tr>
-            );
-        });
-    }
-
-    const command = (command: string) => api.postMessage({ type: "command", command });
-    return (
-        <>
-            <header>
-                {state?.submodule && <div className="submodule">Submodule: {state.submodule}</div>}
-                <div className="heading">
-                    <div className="branch">{state?.branch ?? "StGit"}</div>
-                    <span className={state?.loading ? "loading active" : "loading"} role="status" aria-live="polite" title={state?.loading ? "Running / refreshing..." : undefined}>
-                        <span className="spinner" aria-hidden="true" />
-                        <span className="visually-hidden">{state?.loading ? "Running / refreshing..." : ""}</span>
-                    </span>
-                    <button className="tool" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
-                        <RotateCcw size={17} />
-                    </button>
-                    <button className="tool" title="Refresh patch (r)" aria-label="Refresh patch" onClick={() => command("stgit.refresh")}>
-                        <RefreshCw size={17} />
-                    </button>
-                    <button className="tool" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
-                        <Plus size={17} />
-                    </button>
-                    <button className="tool" title="StGit commands (h)" aria-label="StGit commands" onClick={() => command("stgit.help")}>
-                        <Ellipsis size={17} />
-                    </button>
-                </div>
-            </header>
-            {state?.notice && (
-                <div className="notice">
-                    <span>{state.notice}</span>
-                    {state.noticeCommand && (
-                        <button className="tool" title={state.notice} aria-label={state.notice} onClick={() => command(state.noticeCommand)}>
-                            <ArrowUpRight size={17} />
-                        </button>
-                    )}
-                </div>
-            )}
-            <table aria-label="StGit patches and files">
-                <thead>
-                    <tr>
-                        <th scope="col" />
-                        <th scope="col">Status</th>
-                        <th scope="col">Patch / file</th>
-                        <th scope="col">Files</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {state?.rows.map((patch) => (
-                        <Fragment key={patch.id}>
-                            {patchRow(patch)}
-                            {fileRows(patch)}
-                        </Fragment>
-                    ))}
-                </tbody>
-            </table>
-            {state?.editing && (
-                <div className="composer">
-                    <label htmlFor="message">Commit message</label>
-                    <textarea
-                        id="message"
-                        ref={messageRef}
-                        spellCheck
-                        placeholder="Subject (50 chars), blank line, then body (72 chars per line)"
-                        value={draft}
-                        onChange={(event) => {
-                            setDraft(event.target.value);
-                            api.postMessage({ type: "draft", body: event.target.value });
-                        }}
-                    />
-                    <div className="actions">
-                        <button onClick={() => api.postMessage({ type: "cancel" })}>Cancel</button>
-                        <button className="primary" onClick={() => api.postMessage({ type: "submit", body: draft })}>
-                            {state.editing.kind === "edit" ? "Update" : "Commit"}
-                        </button>
-                    </div>
-                </div>
-            )}
-        </>
-    );
-}
+const FileRow = memo(
+    function FileRow({ patchId, file, isSelected, choose }: { patchId: string; file: ViewFile; isSelected: boolean; choose: Choose }) {
+        const row = { patchId, path: file.path };
+        return (
+            <tr
+                data-row="true"
+                data-patch-id={patchId}
+                data-path={file.path}
+                data-kind={file.kind}
+                className={`entry file${file.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
+                tabIndex={isSelected ? 0 : -1}
+                aria-selected={isSelected}
+                title={`${file.status}: ${file.name}`}
+                onClick={(event) => choose(row, event.currentTarget)}
+                onDoubleClick={(event) => {
+                    choose(row, event.currentTarget);
+                    api.postMessage({ type: "command", command: "stgit.toggleExpand" });
+                }}
+            >
+                <td />
+                <td className="symbol">{file.kind}</td>
+                <td className="name">{file.name}</td>
+                <td>{file.status}</td>
+            </tr>
+        );
+    },
+    (previous, next) => previous.choose === next.choose && previous.patchId === next.patchId && previous.isSelected === next.isSelected && sameFile(previous.file, next.file),
+);
