@@ -19,6 +19,7 @@ export interface StGitViewState {
     noticeCommand: string;
     rows: StGitViewRow[];
     selected: { patchId: string; path?: string };
+    selectionVersion: number;
     loading: boolean;
     editing: { kind: "create" | "edit"; body: string } | null;
 }

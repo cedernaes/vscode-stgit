@@ -7,7 +7,10 @@ type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
 type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
 type ExtensionMessage =
-    { type: "ready" | "cancel" } | { type: "select"; patchId: string; path?: string } | { type: "command"; command: string } | { type: "draft" | "submit"; body: string };
+    | { type: "ready" | "cancel" }
+    | { type: "select"; patchId: string; path?: string; selectionVersion: number }
+    | { type: "command"; command: string }
+    | { type: "draft" | "submit"; body: string };
 
 interface PersistedViewState {
     scrollY: number;
@@ -33,6 +36,8 @@ function nothingFocused(): boolean {
 export function App() {
     const [state, setState] = useState<StGitViewState | null>(null);
     const [selected, setSelected] = useState<Selection>({ patchId: "I:" });
+    const selectedRef = useRef(selected);
+    const selectionVersion = useRef(0);
     const [draft, setDraft] = useState("");
     const editingRef = useRef(false);
     const focusEditor = useRef(false);
@@ -59,7 +64,11 @@ export function App() {
             }
             editingRef.current = !!event.data.state.editing;
             const incoming = event.data.state;
-            setSelected((previous) => (previous.patchId === incoming.selected.patchId && previous.path === incoming.selected.path ? previous : incoming.selected));
+            if (incoming.selectionVersion >= selectionVersion.current) {
+                selectionVersion.current = incoming.selectionVersion;
+                selectedRef.current = incoming.selected;
+                setSelected((previous) => (previous.patchId === incoming.selected.patchId && previous.path === incoming.selected.path ? previous : incoming.selected));
+            }
             setState((previous) => reconcileStGitViewState(previous, incoming));
         };
         window.addEventListener("message", onMessage);
@@ -95,9 +104,11 @@ export function App() {
     }, [state, selected]);
 
     const choose = useCallback<Choose>((selection, row) => {
+        selectedRef.current = selection;
+        selectionVersion.current++;
         setSelected(selection);
         row?.focus();
-        api.postMessage({ type: "select", ...selection });
+        api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
     }, []);
 
     useEffect(() => {
@@ -122,7 +133,7 @@ export function App() {
             }
             event.preventDefault();
             const entries = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")];
-            const current = entries.findIndex((row) => matchesSelection(row, selected));
+            const current = entries.findIndex((row) => matchesSelection(row, selectedRef.current));
             const step = event.key === "ArrowDown" ? 1 : -1;
             const index = event.key === "Home" ? 0 : event.key === "End" ? entries.length - 1 : Math.max(0, Math.min(entries.length - 1, current + step));
             const next = entries[index];
@@ -133,7 +144,7 @@ export function App() {
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [state?.editing, selected, draft, choose]);
+    }, [state?.editing, draft, choose]);
 
     return (
         <>

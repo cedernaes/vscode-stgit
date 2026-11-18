@@ -26,6 +26,7 @@ suite("StGit view snapshots", () => {
             notice: "",
             noticeCommand: "",
             selected: { patchId: "+:patch-a" },
+            selectionVersion: 0,
             loading: false,
             editing: { kind: "create", body: "Draft" },
             rows: ["patch-a", "patch-b"].map((name) => ({
@@ -180,6 +181,7 @@ suite("StGit webview", () => {
                 notice: "",
                 noticeCommand: "",
                 selected: { patchId: "+:patch" },
+                selectionVersion: 0,
                 loading: true,
                 editing: null,
                 rows: [
@@ -248,7 +250,7 @@ suite("StGit webview", () => {
             const file = dom.window.document.querySelector<HTMLTableRowElement>('tr[data-path="file-a"]')!;
             file.click();
             await until(() => messages.some((message) => (message as { type: string }).type === "select"));
-            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "+:patch", path: "file-a" });
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "+:patch", path: "file-a", selectionVersion: 1 });
             file.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
             assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.toggleExpand" });
 
@@ -286,6 +288,110 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(messages.at(-1), { type: "submit", body: "Draft text" });
             editor.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
             assert.deepStrictEqual(messages.at(-1), { type: "cancel" });
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("keeps newer cursor movement when an older loading snapshot arrives", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number }[] = [];
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => undefined,
+                setState: () => undefined,
+            }),
+        });
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        const state: StGitViewState = {
+            branch: "feature/cursor-race",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch-a" },
+            selectionVersion: 0,
+            loading: true,
+            editing: null,
+            rows: [
+                {
+                    id: "P:patch-a",
+                    kind: "+",
+                    symbol: "+",
+                    description: "Patch A",
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    files: ["file-a.ts", "file-b.ts", "file-c.ts"].map((name) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false })),
+                },
+            ],
+        };
+        const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        try {
+            dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
+            await until(() => messages.some((message) => message.type === "ready"));
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-path="file-a.ts"]'));
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            const file = dom.window.document.querySelector('tr[data-path="file-a.ts"]')!;
+            await until(() => file.getAttribute("aria-selected") === "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-a.ts", selectionVersion: 1 });
+
+            state.loading = false;
+            render();
+            await until(() => !dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(file.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            const lastFile = dom.window.document.querySelector('tr[data-path="file-c.ts"]')!;
+            await until(() => lastFile.getAttribute("aria-selected") === "true");
+            assert.strictEqual(dom.window.document.activeElement, lastFile);
+            assert.strictEqual(messages.at(-1)?.selectionVersion, 3);
+
+            state.selected = { patchId: "P:patch-a", path: "file-a.ts" };
+            state.selectionVersion = 1;
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(lastFile.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, lastFile);
+
+            state.selected = { patchId: "P:patch-a" };
+            state.selectionVersion = 3;
+            state.loading = false;
+            render();
+            const header = dom.window.document.querySelector('tr[data-patch-id="P:patch-a"]')!;
+            await until(() => header.getAttribute("aria-selected") === "true");
+            assert.strictEqual(dom.window.document.activeElement, header);
+
+            state.selectionVersion = 40;
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            await until(() => file.getAttribute("aria-selected") === "true");
+            assert.strictEqual(messages.at(-1)?.selectionVersion, 41);
+
+            state.loading = false;
+            render();
+            await until(() => !dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(file.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+
+            state.selectionVersion = 41;
+            state.rows[0].files = [];
+            render();
+            await until(() => !!dom.window.document.querySelector("tr.empty"));
+            assert.strictEqual(header.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, header);
         } finally {
             dom.window.close();
         }
@@ -340,6 +446,7 @@ suite("StGit webview", () => {
                 notice: "",
                 noticeCommand: "",
                 selected: { patchId: "+:patch-a" },
+                selectionVersion: 0,
                 loading: false,
                 editing: null,
                 rows: ["patch-a", "patch-b"].map((name) => ({

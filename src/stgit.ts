@@ -428,6 +428,7 @@ class StGitDoc {
     private index: Patch;
     private workTree: Patch;
     private selectedRow: { patchId: string; path?: string } = { patchId: "I:" };
+    private selectionVersion = 0;
     private needRepair = false;
     private stgMissing = false;
     private branchInitialized = true;
@@ -515,8 +516,14 @@ class StGitDoc {
         return [...this.history, ...this.applied, this.index, this.workTree, ...this.popped];
     }
 
-    selectRow(patchId: string, path?: string) {
+    selectRow(patchId: string, path: string | undefined, selectionVersion: number) {
+        if (selectionVersion <= this.selectionVersion) {
+            return;
+        }
+        this.selectionVersion = selectionVersion;
+        this.pendingPath = null;
         if (!this.patches.some((patch) => patch.rowId === patchId && (path === undefined || patch.deltas.some((delta) => delta.path === path)))) {
+            this.notifyDirty();
             return;
         }
         this.selectedRow = { patchId, path };
@@ -549,6 +556,7 @@ class StGitDoc {
                     : "",
             noticeCommand: this.stgMissing ? "" : !this.branchInitialized ? "stgit.initializeBranch" : this.needRepair ? "stgit.repair" : "",
             selected,
+            selectionVersion: this.selectionVersion,
             loading: this.running || this.loading,
             editing: this.editing,
             rows: this.patches.map((patch) => ({
@@ -1664,8 +1672,15 @@ class StGitMode {
             if (focus && panel.active) {
                 panel.reveal(panel.viewColumn, false);
             }
-        } else if (message.type === "select" && typeof message.patchId === "string" && (message.path === undefined || typeof message.path === "string")) {
-            doc.selectRow(message.patchId, message.path as string | undefined);
+        } else if (
+            message.type === "select" &&
+            typeof message.patchId === "string" &&
+            (message.path === undefined || typeof message.path === "string") &&
+            typeof message.selectionVersion === "number" &&
+            Number.isSafeInteger(message.selectionVersion) &&
+            message.selectionVersion > 0
+        ) {
+            doc.selectRow(message.patchId, message.path as string | undefined, message.selectionVersion);
         } else if (message.type === "draft" && typeof message.body === "string") {
             doc.setDraft(message.body);
         } else if (message.type === "submit" && typeof message.body === "string") {
