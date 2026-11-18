@@ -1,7 +1,7 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { reconcileStGitViewState } from "../stgit-webview";
-import type { StGitViewRow, StGitViewState } from "../stgit-webview";
+import { reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
+import type { StGitNavigation, StGitViewRow, StGitViewState } from "../stgit-webview";
 
 type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
@@ -38,12 +38,22 @@ export function App() {
     const [selected, setSelected] = useState<Selection>({ patchId: "I:" });
     const selectedRef = useRef(selected);
     const selectionVersion = useRef(0);
+    const stateRef = useRef<StGitViewState | null>(null);
     const [draft, setDraft] = useState("");
     const editingRef = useRef(false);
     const focusEditor = useRef(false);
-    const restoreRowFocus = useRef(false);
+    const focusOrigin = useRef<Element | null>(null);
     const restoreScroll = useRef(api.getState()?.scrollY);
     const messageRef = useRef<HTMLTextAreaElement>(null);
+
+    const updateSelection = useCallback((selection: Selection, notify = true) => {
+        const previous = selectedRef.current;
+        selectedRef.current = selection;
+        setSelected((current) => (current.patchId === selection.patchId && current.path === selection.path ? current : selection));
+        if (notify && (previous.patchId !== selection.patchId || previous.path !== selection.path)) {
+            api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
+        }
+    }, []);
 
     useEffect(() => {
         const saveScroll = () => api.setState({ scrollY: window.scrollY });
@@ -52,29 +62,75 @@ export function App() {
     }, []);
 
     useEffect(() => {
-        const onMessage = (event: MessageEvent<{ type: "render"; state: StGitViewState }>) => {
+        let pendingNavigation: StGitNavigation | undefined;
+        const navigate = () => {
+            const navigation = pendingNavigation;
+            if (!navigation || !stateRef.current) {
+                return;
+            }
+            if (navigation.selectionVersion < selectionVersion.current) {
+                pendingNavigation = undefined;
+                return;
+            }
+            const target = navigation.target;
+            const patch =
+                "patchId" in target
+                    ? stateRef.current.rows.find(
+                          (row) => row.id === target.patchId && (target.path === undefined || (row.expanded && row.files.some((file) => file.path === target.path))),
+                      )
+                    : stateRef.current.rows.find((row) => row.expanded && row.files.some((file) => file.path === target.path));
+            if (!patch) {
+                return;
+            }
+            pendingNavigation = undefined;
+            selectionVersion.current = navigation.selectionVersion;
+            if (document.activeElement?.closest("tr[data-row]")) {
+                focusOrigin.current = document.activeElement;
+            }
+            updateSelection({ patchId: patch.id, path: target.path });
+        };
+        const onMessage = (event: MessageEvent<{ type: "render"; state: StGitViewState } | StGitNavigation>) => {
+            if (event.data?.type === "navigate") {
+                if (event.data.selectionVersion < selectionVersion.current) {
+                    return;
+                }
+                pendingNavigation = event.data;
+                navigate();
+                return;
+            }
             if (event.data?.type !== "render") {
                 return;
             }
-            restoreRowFocus.current =
-                !!document.activeElement?.closest("tr[data-row]") || (editingRef.current && !event.data.state.editing) || (document.hasFocus() && nothingFocused());
-            if (!editingRef.current && event.data.state.editing) {
-                setDraft(event.data.state.editing.body);
+            const incoming = event.data.state;
+            const previous = stateRef.current;
+            const selection = reconcileStGitSelection(previous ? selectedRef.current : incoming.selected, previous?.rows ?? [], incoming.rows);
+            const focusedRow = document.activeElement?.closest<HTMLTableRowElement>("tr[data-row]");
+            if (
+                (focusedRow && !matchesSelection(focusedRow, selection) && matchesSelection(focusedRow, selectedRef.current)) ||
+                (editingRef.current && !incoming.editing && document.activeElement?.closest(".composer")) ||
+                (!previous && document.hasFocus() && nothingFocused())
+            ) {
+                focusOrigin.current = document.activeElement;
+            }
+            if (!editingRef.current && incoming.editing) {
+                setDraft(incoming.editing.body);
                 focusEditor.current = true;
             }
-            editingRef.current = !!event.data.state.editing;
-            const incoming = event.data.state;
-            if (incoming.selectionVersion >= selectionVersion.current) {
+            editingRef.current = !!incoming.editing;
+            if (!previous) {
                 selectionVersion.current = incoming.selectionVersion;
                 selectedRef.current = incoming.selected;
-                setSelected((previous) => (previous.patchId === incoming.selected.patchId && previous.path === incoming.selected.path ? previous : incoming.selected));
             }
-            setState((previous) => reconcileStGitViewState(previous, incoming));
+            updateSelection(selection);
+            const next = reconcileStGitViewState(previous, incoming);
+            stateRef.current = next;
+            setState(next);
+            navigate();
         };
         window.addEventListener("message", onMessage);
         api.postMessage({ type: "ready" });
         return () => window.removeEventListener("message", onMessage);
-    }, []);
+    }, [updateSelection]);
 
     useEffect(() => {
         // When VS Code focuses the webview, give keyboard focus to the selection
@@ -96,20 +152,24 @@ export function App() {
         if (focusEditor.current) {
             messageRef.current?.focus();
             focusEditor.current = false;
-        } else if (restoreRowFocus.current) {
+        } else if (focusOrigin.current) {
             const row = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")].find((candidate) => matchesSelection(candidate, selected));
-            row?.focus({ preventScroll: true });
-            restoreRowFocus.current = false;
+            if (row && document.activeElement !== row && (nothingFocused() || document.activeElement === focusOrigin.current)) {
+                row.focus({ preventScroll: true });
+            }
         }
+        focusOrigin.current = null;
     }, [state, selected]);
 
-    const choose = useCallback<Choose>((selection, row) => {
-        selectedRef.current = selection;
-        selectionVersion.current++;
-        setSelected(selection);
-        row?.focus();
-        api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
-    }, []);
+    const choose = useCallback<Choose>(
+        (selection, row) => {
+            selectionVersion.current++;
+            updateSelection(selection, false);
+            row?.focus();
+            api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
+        },
+        [updateSelection],
+    );
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {

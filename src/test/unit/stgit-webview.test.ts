@@ -5,8 +5,8 @@ import * as vm from "vm";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
-import { reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
-import type { StGitViewState } from "../../stgit-webview";
+import { reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
+import type { StGitNavigation, StGitViewState } from "../../stgit-webview";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -120,6 +120,41 @@ suite("StGit view snapshots", () => {
         assert.strictEqual(next.selected, incoming.selected);
         assert.strictEqual(next.editing, incoming.editing);
         assert.strictEqual(reconcileStGitViewState(next, { ...incoming, editing: null }).editing, null);
+    });
+
+    test("selection follows surviving row keys, not position or patch kind", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        const selected = { patchId: "+:patch-a", path: "patch-a/first.ts" };
+        incoming.rows.reverse();
+        incoming.rows[1].kind = "-";
+        incoming.rows[1].files.reverse();
+        assert.strictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), selected);
+    });
+
+    test("a missing file falls back to a surviving neighbor or its collapsed or empty parent", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        const selected = { patchId: "+:patch-a", path: "patch-a/first.ts" };
+        incoming.rows[0].files.shift();
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a", path: "patch-a/second.ts" });
+        const lastRemoved = snapshot();
+        lastRemoved.rows[0].files.pop();
+        assert.deepStrictEqual(reconcileStGitSelection({ patchId: "+:patch-a", path: "patch-a/second.ts" }, previous.rows, lastRemoved.rows), selected);
+        incoming.rows[0].expanded = false;
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a" });
+        incoming.rows[0].expanded = true;
+        incoming.rows[0].files = [];
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a" });
+    });
+
+    test("a missing patch chooses the next surviving header, then the previous one, with a safe empty view", () => {
+        const { rows } = snapshot();
+        assert.deepStrictEqual(reconcileStGitSelection({ patchId: rows[0].id, path: "patch-a/first.ts" }, rows, rows.slice(1)), { patchId: rows[1].id });
+        assert.deepStrictEqual(reconcileStGitSelection({ patchId: rows[1].id }, rows, rows.slice(0, 1)), { patchId: rows[0].id });
+        const selected = { patchId: "missing" };
+        assert.strictEqual(reconcileStGitSelection(selected, rows, []), selected);
+        assert.deepStrictEqual(reconcileStGitSelection(selected, [], [{ ...rows[0], id: "I:", kind: "I" }]), { patchId: "I:" });
     });
 });
 
@@ -300,6 +335,12 @@ suite("StGit webview", () => {
             pretendToBeVisual: true,
         });
         const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number }[] = [];
+        const focusCalls: Element[] = [];
+        const focus = dom.window.HTMLElement.prototype.focus;
+        dom.window.HTMLElement.prototype.focus = function (options) {
+            focusCalls.push(this);
+            focus.call(this, options);
+        };
         Object.assign(dom.window, {
             acquireVsCodeApi: () => ({
                 postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
@@ -332,6 +373,12 @@ suite("StGit webview", () => {
             ],
         };
         const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        const navigate = (selectionVersion: number) =>
+            dom.window.dispatchEvent(
+                new dom.window.MessageEvent("message", {
+                    data: { type: "navigate", target: { patchId: "P:patch-a" }, selectionVersion },
+                }),
+            );
         try {
             dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
             await until(() => messages.some((message) => message.type === "ready"));
@@ -343,11 +390,33 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.activeElement, file);
             assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-a.ts", selectionVersion: 1 });
 
+            focusCalls.length = 0;
             state.loading = false;
             render();
             await until(() => !dom.window.document.querySelector(".loading.active"));
             assert.strictEqual(file.getAttribute("aria-selected"), "true");
             assert.strictEqual(dom.window.document.activeElement, file);
+            assert.strictEqual(focusCalls.length, 0, "background rendering must not refocus a surviving row");
+
+            state.selected = { patchId: "P:patch-a", path: "file-c.ts" };
+            state.selectionVersion = 100;
+            state.rows[0].description = "Updated patch";
+            state.rows[0].files[0].status = "Added";
+            render();
+            await until(() => file.textContent?.includes("Added") ?? false);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
+            assert.strictEqual(file.getAttribute("aria-selected"), "true", "even a newer snapshot is data, not navigation");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            assert.strictEqual(focusCalls.length, 0, "file and header metadata changes must not refocus surviving rows");
+            state.rows[0].files.reverse();
+            render();
+            await until(() => dom.window.document.querySelector("tr[data-path]") !== file);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
+            assert.strictEqual(file.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            state.rows[0].files.reverse();
+            render();
+            await until(() => dom.window.document.querySelector("tr[data-path]") === file);
 
             dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
             dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
@@ -368,6 +437,7 @@ suite("StGit webview", () => {
             state.selectionVersion = 3;
             state.loading = false;
             render();
+            navigate(3);
             const header = dom.window.document.querySelector('tr[data-patch-id="P:patch-a"]')!;
             await until(() => header.getAttribute("aria-selected") === "true");
             assert.strictEqual(dom.window.document.activeElement, header);
@@ -375,6 +445,7 @@ suite("StGit webview", () => {
             state.selectionVersion = 40;
             state.loading = true;
             render();
+            navigate(40);
             await until(() => !!dom.window.document.querySelector(".loading.active"));
             dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
             await until(() => file.getAttribute("aria-selected") === "true");
@@ -392,6 +463,147 @@ suite("StGit webview", () => {
             await until(() => !!dom.window.document.querySelector("tr.empty"));
             assert.strictEqual(header.getAttribute("aria-selected"), "true");
             assert.strictEqual(dom.window.document.activeElement, header);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("mirrors local fallback, preserves control focus and supersedes deferred navigation", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number }[] = [];
+        const focusCalls: Element[] = [];
+        const focus = dom.window.HTMLElement.prototype.focus;
+        dom.window.HTMLElement.prototype.focus = function (options) {
+            focusCalls.push(this);
+            focus.call(this, options);
+        };
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => undefined,
+                setState: () => undefined,
+            }),
+        });
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const state: StGitViewState = {
+            branch: "feature/selection-ownership",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch-a", path: "missing.ts" },
+            selectionVersion: 7,
+            loading: false,
+            editing: null,
+            rows: ["patch-a", "patch-b", "patch-c"].map((name, index) => ({
+                id: `P:${name}`,
+                kind: "+",
+                symbol: "+",
+                description: name,
+                expanded: true,
+                marked: false,
+                empty: false,
+                highlighted: false,
+                files: index === 0 ? ["file-a.ts", "file-b.ts", "file-c.ts"].map(file) : [],
+            })),
+        };
+        const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        const navigate = (target: StGitNavigation["target"], selectionVersion: number) =>
+            dom.window.dispatchEvent(
+                new dom.window.MessageEvent("message", {
+                    data: { type: "navigate", target, selectionVersion },
+                }),
+            );
+        const selected = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
+        try {
+            dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
+            await until(() => messages.some((message) => message.type === "ready"));
+            render();
+            await until(() => selected()?.dataset.path === "file-a.ts");
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-a.ts", selectionVersion: 7 });
+
+            dom.window.document.querySelector<HTMLTableRowElement>('tr[data-path="file-b.ts"]')!.click();
+            await until(() => selected()?.dataset.path === "file-b.ts");
+            focusCalls.length = 0;
+            state.rows[0].files.splice(1, 1);
+            render();
+            await until(() => selected()?.dataset.path === "file-c.ts");
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.deepStrictEqual(focusCalls, [selected()]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-c.ts", selectionVersion: 8 });
+
+            const toolbar = dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Reload status"]')!;
+            toolbar.focus();
+            focusCalls.length = 0;
+            state.rows[0].files.pop();
+            render();
+            await until(() => selected()?.dataset.path === "file-a.ts");
+            assert.strictEqual(dom.window.document.activeElement, toolbar);
+            assert.strictEqual(focusCalls.length, 0);
+
+            state.rows.shift();
+            render();
+            await until(() => selected()?.dataset.patchId === "P:patch-b");
+            assert.strictEqual(selected()?.dataset.path, undefined);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-b", selectionVersion: 8 });
+            assert.strictEqual(dom.window.document.activeElement, toolbar);
+            assert.strictEqual(focusCalls.length, 0);
+
+            state.editing = { kind: "create", body: "Keep this draft" };
+            render();
+            await until(() => dom.window.document.activeElement?.tagName === "TEXTAREA");
+            const editor = dom.window.document.querySelector<HTMLTextAreaElement>("textarea")!;
+            focusCalls.length = 0;
+            state.rows.shift();
+            render();
+            await until(() => selected()?.dataset.patchId === "P:patch-c");
+            assert.strictEqual(dom.window.document.activeElement, editor);
+            assert.strictEqual(editor.value, "Keep this draft");
+            assert.strictEqual(focusCalls.length, 0);
+
+            state.editing = null;
+            render();
+            await until(() => !dom.window.document.querySelector("textarea"));
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.deepStrictEqual(focusCalls, [selected()]);
+
+            navigate({ path: "later.ts" }, 8);
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Home" }));
+            assert.strictEqual(messages.at(-1)?.selectionVersion, 9);
+            focusCalls.length = 0;
+            state.rows[0].files.push(file("later.ts"));
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-path="later.ts"]'));
+            assert.strictEqual(selected()?.dataset.path, undefined, "new user movement cancels deferred navigation");
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.strictEqual(focusCalls.length, 0);
+
+            navigate({ path: "pending.ts" }, 9);
+            navigate({ patchId: "P:patch-c" }, 8);
+            state.rows[0].files.push(file("pending.ts"));
+            render();
+            await until(() => selected()?.dataset.path === "pending.ts");
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.deepStrictEqual(focusCalls, [selected()]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-c", path: "pending.ts", selectionVersion: 9 });
+
+            navigate({ patchId: "P:patch-c" }, 8);
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(selected()?.dataset.path, "pending.ts", "late navigation cannot undo newer movement");
+
+            state.rows[0].files.pop();
+            render();
+            toolbar.focus();
+            focusCalls.length = 0;
+            await until(() => selected()?.dataset.path === "later.ts");
+            assert.strictEqual(dom.window.document.activeElement, toolbar, "focus moved after the snapshot must not be stolen at commit");
+            assert.strictEqual(focusCalls.length, 0);
         } finally {
             dom.window.close();
         }

@@ -24,6 +24,34 @@ export interface StGitViewState {
     editing: { kind: "create" | "edit"; body: string } | null;
 }
 
+export interface StGitNavigation {
+    type: "navigate";
+    target: StGitViewState["selected"] | { path: string };
+    selectionVersion: number;
+}
+
+export function reconcileStGitSelection(selected: StGitViewState["selected"], previous: StGitViewRow[], rows: StGitViewRow[]): StGitViewState["selected"] {
+    const patch = rows.find((row) => row.id === selected.patchId);
+    const oldPatch = previous.find((row) => row.id === selected.patchId);
+    if (patch) {
+        if (selected.path === undefined || (patch.expanded && patch.files.some((file) => file.path === selected.path))) {
+            return selected;
+        }
+        if (patch.expanded && patch.files.length) {
+            const oldFiles = oldPatch?.files ?? [];
+            const index = oldFiles.findIndex((file) => file.path === selected.path);
+            const candidates = [...oldFiles.slice(index + 1), ...oldFiles.slice(0, Math.max(0, index)).reverse()];
+            const nearest = candidates.find((candidate) => patch.files.some((file) => file.path === candidate.path)) ?? patch.files[0];
+            return { patchId: patch.id, path: nearest.path };
+        }
+        return { patchId: patch.id };
+    }
+    const index = previous.findIndex((row) => row.id === selected.patchId);
+    const candidates = [...previous.slice(index + 1), ...previous.slice(0, Math.max(0, index)).reverse()];
+    const nearest = candidates.find((candidate) => rows.some((row) => row.id === candidate.id)) ?? rows.find((row) => row.kind === "I") ?? rows[0];
+    return nearest ? { patchId: nearest.id } : selected;
+}
+
 function reuseUnchanged<T extends object>(previous: T | undefined, incoming: T): T {
     const fields = Object.keys(incoming) as (keyof T)[];
     return previous &&

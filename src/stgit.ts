@@ -14,7 +14,7 @@ import { RepositoryInfo } from "./repo";
 import { RepoDisplayLoads, RepoReader } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
-import { StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import { StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
 import { run, runAndReportErrors, runCommand } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
@@ -464,6 +464,7 @@ class StGitDoc {
         public panel: vscode.WebviewPanel,
         public repo: RepositoryInfo,
         public notifyDirty: () => void,
+        private readonly navigate: (target: StGitNavigation["target"], selectionVersion: number) => void,
     ) {
         this.displayLoads = new RepoDisplayLoads(
             repo,
@@ -517,11 +518,10 @@ class StGitDoc {
     }
 
     selectRow(patchId: string, path: string | undefined, selectionVersion: number) {
-        if (selectionVersion <= this.selectionVersion) {
+        if (selectionVersion < this.selectionVersion) {
             return;
         }
         this.selectionVersion = selectionVersion;
-        this.pendingPath = null;
         if (!this.patches.some((patch) => patch.rowId === patchId && (path === undefined || patch.deltas.some((delta) => delta.path === path)))) {
             this.notifyDirty();
             return;
@@ -530,20 +530,6 @@ class StGitDoc {
     }
 
     get viewState(): StGitViewState {
-        if (this.pendingPath) {
-            const patch = this.patches.find((candidate) => candidate.isExpanded && candidate.deltas.some((delta) => delta.path === this.pendingPath));
-            if (patch) {
-                this.selectedRow = { patchId: patch.rowId, path: this.pendingPath };
-                this.pendingPath = null;
-            }
-        }
-        const selectedPatch = this.patches.find((patch) => patch.rowId === this.selectedRow.patchId);
-        const selected = selectedPatch
-            ? selectedPatch.isExpanded && selectedPatch.deltas.some((delta) => delta.path === this.selectedRow.path)
-                ? this.selectedRow
-                : { patchId: selectedPatch.rowId }
-            : { patchId: this.index.rowId };
-        this.selectedRow = selected;
         return {
             branch: `${this.branchName ?? this.baseSha?.slice(0, 16) ?? "<unknown>"}${this.upstreamString}`,
             submodule: this.relativePathFromRoot,
@@ -555,7 +541,7 @@ class StGitDoc {
                     ? "StGit repair needed (Ctrl+U G)"
                     : "",
             noticeCommand: this.stgMissing ? "" : !this.branchInitialized ? "stgit.initializeBranch" : this.needRepair ? "stgit.repair" : "",
-            selected,
+            selected: this.selectedRow,
             selectionVersion: this.selectionVersion,
             loading: this.running || this.loading,
             editing: this.editing,
@@ -616,7 +602,6 @@ class StGitDoc {
         this.index = new Index(this.reader);
         this.workTree = new WorkTree(this.reader, this.unknownFilesVisible);
         this.selectedRow = { patchId: this.index.rowId };
-        this.pendingPath = null;
         this.baseSha = null;
         this.branchName = null;
         this.remoteName = null;
@@ -627,6 +612,7 @@ class StGitDoc {
         this.branchInitialized = true;
         this.highlightPaths = null;
         this.notifyDirty();
+        this.moveCursorToIndex();
         this.reload();
     }
 
@@ -1339,6 +1325,7 @@ class StGitDoc {
         // Move changes between index and work tree
         const patch = this.curPatch;
         const change = this.curChange;
+        const selectionVersion = this.selectionVersion;
         if (change?.conflict) {
             info("Conflicts must be marked as resolved (shift-R).");
             return;
@@ -1350,7 +1337,7 @@ class StGitDoc {
                 } else {
                     await run("git", ["add", "--", change.path, ...(change.destPath ? [change.destPath] : [])]);
                 }
-                this.selectedRow = { patchId: patch.rowId, path: patch.deltas[patch.deltas.indexOf(change) + 1]?.path };
+                this.navigate({ patchId: patch.rowId, path: patch.deltas[patch.deltas.indexOf(change) + 1]?.path }, selectionVersion);
             } else {
                 await run("git", ["add", "-u"]);
             }
@@ -1359,7 +1346,7 @@ class StGitDoc {
             if (change) {
                 await run("git", ["restore", "-S", "--", change.path, ...(change.destPath ? [change.destPath] : [])]);
                 const index = patch.deltas.indexOf(change);
-                this.selectedRow = { patchId: patch.rowId, path: patch.deltas[index > 0 ? index - 1 : 1]?.path };
+                this.navigate({ patchId: patch.rowId, path: patch.deltas[index > 0 ? index - 1 : 1]?.path }, selectionVersion);
             } else {
                 await run("git", ["reset", "HEAD"]);
             }
@@ -1456,18 +1443,14 @@ class StGitDoc {
         const curPatch = this.curPatch;
         const ind = list.findIndex((p) => p === curPatch);
         const nextPatch = list[ind + 1];
-        this.selectedRow = { patchId: nextPatch?.rowId ?? curPatch?.rowId ?? this.index.rowId };
-        this.notifyDirty();
+        this.navigate({ patchId: nextPatch?.rowId ?? curPatch?.rowId ?? this.index.rowId }, this.selectionVersion);
     }
     private moveCursorToIndex() {
-        this.selectedRow = { patchId: this.index.rowId };
-        this.notifyDirty();
+        this.navigate({ patchId: this.index.rowId }, this.selectionVersion);
     }
 
-    private pendingPath: string | null = null;
     private moveCursorToDelta(path: string) {
-        this.pendingPath = path;
-        this.notifyDirty();
+        this.navigate({ path }, this.selectionVersion);
     }
     private get curPatch(): Patch | null {
         return this.patches.find((patch) => patch.rowId === this.selectedRow.patchId) ?? null;
@@ -1626,11 +1609,20 @@ class StGitMode {
                 enableScripts: true,
                 localResourceRoots: [assetRoot],
             });
-            this.stgit = new StGitDoc(panel, repo, () => {
-                if (this.stgit?.panel === panel && panel.visible) {
-                    void panel.webview.postMessage({ type: "render", state: this.stgit.viewState });
-                }
-            });
+            this.stgit = new StGitDoc(
+                panel,
+                repo,
+                () => {
+                    if (this.stgit?.panel === panel && panel.visible) {
+                        void panel.webview.postMessage({ type: "render", state: this.stgit.viewState });
+                    }
+                },
+                (target, selectionVersion) => {
+                    if (this.stgit?.panel === panel) {
+                        void panel.webview.postMessage({ type: "navigate", target, selectionVersion });
+                    }
+                },
+            );
             panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(panel, message));
             panel.onDidChangeViewState(() => {
                 if (panel.visible && this.stgit?.panel === panel) {
@@ -1678,7 +1670,7 @@ class StGitMode {
             (message.path === undefined || typeof message.path === "string") &&
             typeof message.selectionVersion === "number" &&
             Number.isSafeInteger(message.selectionVersion) &&
-            message.selectionVersion > 0
+            message.selectionVersion >= 0
         ) {
             doc.selectRow(message.patchId, message.path as string | undefined, message.selectionVersion);
         } else if (message.type === "draft" && typeof message.body === "string") {
