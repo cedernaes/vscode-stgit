@@ -38,19 +38,20 @@ export function App() {
     const [selected, setSelected] = useState<Selection>({ patchId: "I:" });
     const selectedRef = useRef(selected);
     const selectionVersion = useRef(0);
-    const stateRef = useRef<StGitViewState | null>(null);
     const [draft, setDraft] = useState("");
-    const editingRef = useRef(false);
-    const focusEditor = useRef(false);
     const focusOrigin = useRef<Element | null>(null);
     const restoreScroll = useRef(api.getState()?.scrollY);
     const messageRef = useRef<HTMLTextAreaElement>(null);
 
-    const updateSelection = useCallback((selection: Selection, notify = true) => {
+    const choose = useCallback<Choose>((selection, row) => {
         const previous = selectedRef.current;
         selectedRef.current = selection;
+        if (row) {
+            selectionVersion.current++;
+        }
         setSelected((current) => (current.patchId === selection.patchId && current.path === selection.path ? current : selection));
-        if (notify && (previous.patchId !== selection.patchId || previous.path !== selection.path)) {
+        row?.focus();
+        if (row || previous.patchId !== selection.patchId || previous.path !== selection.path) {
             api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
         }
     }, []);
@@ -62,10 +63,11 @@ export function App() {
     }, []);
 
     useEffect(() => {
+        let currentState: StGitViewState | null = null;
         let pendingNavigation: StGitNavigation | undefined;
         const navigate = () => {
             const navigation = pendingNavigation;
-            if (!navigation || !stateRef.current) {
+            if (!navigation || !currentState) {
                 return;
             }
             if (navigation.selectionVersion < selectionVersion.current) {
@@ -75,10 +77,10 @@ export function App() {
             const target = navigation.target;
             const patch =
                 "patchId" in target
-                    ? stateRef.current.rows.find(
+                    ? currentState.rows.find(
                           (row) => row.id === target.patchId && (target.path === undefined || (row.expanded && row.files.some((file) => file.path === target.path))),
                       )
-                    : stateRef.current.rows.find((row) => row.expanded && row.files.some((file) => file.path === target.path));
+                    : currentState.rows.find((row) => row.expanded && row.files.some((file) => file.path === target.path));
             if (!patch) {
                 return;
             }
@@ -87,7 +89,7 @@ export function App() {
             if (document.activeElement?.closest("tr[data-row]")) {
                 focusOrigin.current = document.activeElement;
             }
-            updateSelection({ patchId: patch.id, path: target.path });
+            choose({ patchId: patch.id, path: target.path });
         };
         const onMessage = (event: MessageEvent<{ type: "render"; state: StGitViewState } | StGitNavigation>) => {
             if (event.data?.type === "navigate") {
@@ -102,35 +104,32 @@ export function App() {
                 return;
             }
             const incoming = event.data.state;
-            const previous = stateRef.current;
+            const previous = currentState;
             const selection = reconcileStGitSelection(previous ? selectedRef.current : incoming.selected, previous?.rows ?? [], incoming.rows);
             const focusedRow = document.activeElement?.closest<HTMLTableRowElement>("tr[data-row]");
             if (
                 (focusedRow && !matchesSelection(focusedRow, selection) && matchesSelection(focusedRow, selectedRef.current)) ||
-                (editingRef.current && !incoming.editing && document.activeElement?.closest(".composer")) ||
+                (previous?.editing && !incoming.editing && document.activeElement?.closest(".composer")) ||
                 (!previous && document.hasFocus() && nothingFocused())
             ) {
                 focusOrigin.current = document.activeElement;
             }
-            if (!editingRef.current && incoming.editing) {
+            if (!previous?.editing && incoming.editing) {
                 setDraft(incoming.editing.body);
-                focusEditor.current = true;
             }
-            editingRef.current = !!incoming.editing;
             if (!previous) {
                 selectionVersion.current = incoming.selectionVersion;
                 selectedRef.current = incoming.selected;
             }
-            updateSelection(selection);
-            const next = reconcileStGitViewState(previous, incoming);
-            stateRef.current = next;
-            setState(next);
+            choose(selection);
+            currentState = reconcileStGitViewState(previous, incoming);
+            setState(currentState);
             navigate();
         };
         window.addEventListener("message", onMessage);
         api.postMessage({ type: "ready" });
         return () => window.removeEventListener("message", onMessage);
-    }, [updateSelection]);
+    }, [choose]);
 
     useEffect(() => {
         // When VS Code focuses the webview, give keyboard focus to the selection
@@ -149,27 +148,14 @@ export function App() {
             window.scrollTo(0, restoreScroll.current);
             restoreScroll.current = undefined;
         }
-        if (focusEditor.current) {
-            messageRef.current?.focus();
-            focusEditor.current = false;
-        } else if (focusOrigin.current) {
-            const row = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")].find((candidate) => matchesSelection(candidate, selected));
+        if (focusOrigin.current) {
+            const row = document.querySelector<HTMLElement>("tr[data-row].selected");
             if (row && document.activeElement !== row && (nothingFocused() || document.activeElement === focusOrigin.current)) {
                 row.focus({ preventScroll: true });
             }
         }
         focusOrigin.current = null;
     }, [state, selected]);
-
-    const choose = useCallback<Choose>(
-        (selection, row) => {
-            selectionVersion.current++;
-            updateSelection(selection, false);
-            row?.focus();
-            api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
-        },
-        [updateSelection],
-    );
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
@@ -283,6 +269,7 @@ const Composer = memo(function Composer({
             <textarea
                 id="message"
                 ref={messageRef}
+                autoFocus
                 spellCheck
                 placeholder="Subject (50 chars), blank line, then body (72 chars per line)"
                 value={draft}

@@ -612,7 +612,7 @@ class StGitDoc {
         this.branchInitialized = true;
         this.highlightPaths = null;
         this.notifyDirty();
-        this.moveCursorToIndex();
+        this.navigate({ patchId: this.index.rowId }, this.selectionVersion);
         this.reload();
     }
 
@@ -1297,7 +1297,6 @@ class StGitDoc {
 
         const context = await RepositoryInfo.buildParentStack(submoduleRepo);
         this.switchRepository(submoduleRepo, context);
-        this.moveCursorToIndex();
     }
     async navigateToParent() {
         if (this.parentRepoStack.length === 0) {
@@ -1308,7 +1307,7 @@ class StGitDoc {
         const parent = this.parentRepoStack.at(-1)!;
         const context = await RepositoryInfo.buildParentStack(parent.repo);
         this.switchRepository(parent.repo, context);
-        this.moveCursorToDelta(parent.submodulePath);
+        this.navigate({ path: parent.submodulePath }, this.selectionVersion);
     }
     async resolveConflict() {
         const change = this.curChange;
@@ -1444,13 +1443,6 @@ class StGitDoc {
         const ind = list.findIndex((p) => p === curPatch);
         const nextPatch = list[ind + 1];
         this.navigate({ patchId: nextPatch?.rowId ?? curPatch?.rowId ?? this.index.rowId }, this.selectionVersion);
-    }
-    private moveCursorToIndex() {
-        this.navigate({ patchId: this.index.rowId }, this.selectionVersion);
-    }
-
-    private moveCursorToDelta(path: string) {
-        this.navigate({ path }, this.selectionVersion);
     }
     private get curPatch(): Patch | null {
         return this.patches.find((patch) => patch.rowId === this.selectedRow.patchId) ?? null;
