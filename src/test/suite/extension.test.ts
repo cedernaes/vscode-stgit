@@ -86,6 +86,27 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(patch.description, subject);
     });
 
+    test("Keeps patch row identity stable across applied, popped and refreshed series entries", () => {
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
+            },
+        );
+        const applied = StGitPatch.fromSeries(` > ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
+        const popped = StGitPatch.fromSeries(` - ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
+        const refreshed = StGitPatch.fromSeries(` + ${"b".repeat(40)} fix-identity # Updated subject`, "Updated subject\n", reader);
+        const other = StGitPatch.fromSeries(` > ${"a".repeat(40)} other-patch # Fix identity`, "Fix identity\n", reader);
+        assert.strictEqual(applied.kind, "+");
+        assert.strictEqual(popped.kind, "-");
+        assert.strictEqual(applied.rowId, "P:fix-identity");
+        assert.strictEqual(popped.rowId, applied.rowId);
+        assert.strictEqual(refreshed.rowId, applied.rowId);
+        assert.notStrictEqual(other.rowId, applied.rowId);
+        assert.strictEqual(new WorkTree(reader, false).rowId, "W:");
+    });
+
     test("Shows the work-tree expansion state in its header", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },

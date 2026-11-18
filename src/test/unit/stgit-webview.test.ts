@@ -435,6 +435,29 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(renderedRows, []);
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
             assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
+
+            const stablePatch = { ...state.rows[0], id: "P:stable-patch", description: "Stable patch" };
+            state.rows.unshift(stablePatch);
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'));
+            const patchHeader = dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"]');
+            const patchFile = dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file');
+            for (const [kind, section] of [
+                ["-", "popped"],
+                ["+", "applied"],
+            ]) {
+                renderedRows.length = 0;
+                stablePatch.kind = kind;
+                stablePatch.symbol = kind;
+                const others = state.rows.filter((row) => row.id !== stablePatch.id);
+                state.rows = kind === "-" ? [...others, stablePatch] : [stablePatch, ...others];
+                render();
+                await until(() => !!dom.window.document.querySelector(`tr[data-patch-id="P:stable-patch"].${section}`));
+                assert.deepStrictEqual(renderedRows, ["P:stable-patch:"]);
+                assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"]'), patchHeader);
+                assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'), patchFile);
+                assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
+            }
         } finally {
             dom.window.close();
         }

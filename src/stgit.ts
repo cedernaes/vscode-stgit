@@ -165,7 +165,8 @@ abstract class Patch {
     ) {}
 
     get rowId(): string {
-        return `${this.kind}:${this.kind === "H" ? this.sha : this.label}`;
+        const namespace = this.kind === "+" || this.kind === "-" ? "P" : this.kind;
+        return `${namespace}:${this.kind === "H" ? this.sha : this.label}`;
     }
 
     get isExpanded(): boolean {
