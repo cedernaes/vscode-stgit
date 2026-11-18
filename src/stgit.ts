@@ -169,6 +169,10 @@ abstract class Patch {
         return `${namespace}:${this.kind === "H" ? this.sha : this.label}`;
     }
 
+    get commitSha(): string | null {
+        return this.sha;
+    }
+
     get isExpanded(): boolean {
         return this.expanded;
     }
@@ -644,6 +648,7 @@ class StGitDoc {
                 this.needRepair = state.needRepair;
                 this.notifyDirty();
             },
+            (state) => [...state.patches, ...state.history.slice().reverse()].flatMap((patch) => (patch.commitSha ? [patch.commitSha] : [])),
         );
         this.reloadIndexAndWorkTree();
     }

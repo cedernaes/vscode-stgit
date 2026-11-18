@@ -1,5 +1,7 @@
 import type { run, runCommand } from "./util";
 
+const COMMIT_FILE_CACHE_LIMIT = 500;
+
 export class RepoReader {
     readonly cwd: string;
     private readonly commitFiles = new Map<string, string>();
@@ -41,7 +43,7 @@ export class RepoReader {
                 }
                 const files = result.stdout;
                 this.commitFiles.set(sha, files);
-                if (this.commitFiles.size > 500) {
+                if (this.commitFiles.size > COMMIT_FILE_CACHE_LIMIT) {
                     const oldest = this.commitFiles.keys().next().value;
                     if (oldest !== undefined) {
                         this.commitFiles.delete(oldest);
@@ -101,6 +103,9 @@ export class RepoDisplayLoads {
     private disposed = false;
     private seriesLoading = false;
     private changesLoading = false;
+    private prefetchQueue: string[] = [];
+    private prefetchTimer: NodeJS.Immediate | undefined;
+    private prefetchRunning = 0;
 
     constructor(
         repo: { topLevelDir: string },
@@ -133,6 +138,7 @@ export class RepoDisplayLoads {
 
     pause() {
         this.paused = true;
+        this.cancelPrefetch();
         this.series.invalidate();
         this.changes.invalidate();
     }
@@ -145,21 +151,58 @@ export class RepoDisplayLoads {
     }
 
     switchRepository(repo: { topLevelDir: string }) {
+        this.cancelPrefetch();
         this.series.invalidate();
         this.changes.invalidate();
         this.reader = new RepoReader(repo, this.commands);
     }
 
-    loadSeries<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void) {
+    loadSeries<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void, prefetch?: (value: T) => string[]) {
         if (this.paused || this.disposed) {
             return Promise.resolve();
         }
+        this.cancelPrefetch();
         const reader = this.reader;
         return this.series.run(
             () => read(reader),
-            publish,
+            (value) => {
+                publish(value);
+                if (prefetch && reader === this.reader && !this.paused && !this.disposed) {
+                    this.prefetchQueue = [...new Set(prefetch(value))].slice(0, COMMIT_FILE_CACHE_LIMIT);
+                    this.prefetchTimer = setImmediate(() => {
+                        this.prefetchTimer = undefined;
+                        this.drainPrefetch();
+                    });
+                }
+            },
             (error) => this.onError("series", error),
         );
+    }
+
+    private cancelPrefetch() {
+        this.prefetchQueue = [];
+        if (this.prefetchTimer) {
+            clearImmediate(this.prefetchTimer);
+            this.prefetchTimer = undefined;
+        }
+    }
+
+    private drainPrefetch() {
+        if (this.paused || this.disposed || this.prefetchTimer) {
+            return;
+        }
+        while (this.prefetchRunning < 2 && this.prefetchQueue.length) {
+            const sha = this.prefetchQueue.shift()!;
+            const reader = this.reader;
+            this.prefetchRunning++;
+            void reader
+                .readCommitFiles(sha)
+                .catch(() => undefined)
+                .finally(() => {
+                    this.prefetchRunning--;
+                    this.drainPrefetch();
+                });
+        }
     }
 
     loadChanges<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void) {
@@ -176,6 +219,7 @@ export class RepoDisplayLoads {
 
     dispose() {
         this.disposed = true;
+        this.cancelPrefetch();
         this.series.invalidate();
         this.changes.invalidate();
     }

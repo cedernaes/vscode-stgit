@@ -12,6 +12,206 @@ function deferred<T>() {
 }
 
 suite("Repository display loads", () => {
+    test("publishes rows before prefetching with two workers and shares demand reads", async () => {
+        const shas = ["a", "b", "a", "c"].map((letter) => letter.repeat(40));
+        const pending = new Map(shas.map((sha) => [sha, deferred<string>()]));
+        const events: string[] = [];
+        const loading: boolean[] = [];
+        const failures: unknown[] = [];
+        const loads = new RepoDisplayLoads(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => {
+                    const sha = args[args.length - 1];
+                    events.push(sha);
+                    return { stdout: await pending.get(sha)!.promise, stderr: "", ecode: 0 };
+                },
+            },
+            (_kind, error) => failures.push(error),
+            (busy) => loading.push(busy),
+        );
+        await loads.loadSeries(
+            async () => shas,
+            () => events.push("published"),
+            (value) => value,
+        );
+        assert.deepStrictEqual(events, ["published"]);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepStrictEqual(events, ["published", shas[0], shas[1]]);
+        assert.deepStrictEqual(loading, [true, false]);
+
+        const demand = loads.currentReader.readCommitFiles(shas[0]);
+        pending.get(shas[0])!.resolve("files-a");
+        assert.strictEqual(await demand, "files-a");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepStrictEqual(events, ["published", shas[0], shas[1], shas[3]]);
+        pending.get(shas[1])!.resolve("files-b");
+        pending.get(shas[3])!.resolve("files-c");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.strictEqual(await loads.currentReader.readCommitFiles(shas[3]), "files-c");
+        assert.deepStrictEqual(failures, []);
+        assert.deepStrictEqual(loading, [true, false]);
+        loads.dispose();
+    });
+
+    test("cancels scheduled and remaining prefetch on pause, disposal, repo switch and replacement loads", async () => {
+        for (const action of ["pause", "dispose", "switch", "reload"]) {
+            for (const started of [false, true]) {
+                const shas = ["a", "b", "c"].map((letter) => letter.repeat(40));
+                const pending = new Map(shas.map((sha) => [sha, deferred<string>()]));
+                const reads: string[] = [];
+                const loads = new RepoDisplayLoads(
+                    { topLevelDir: "/old" },
+                    {
+                        run: async () => "",
+                        runCommand: async (_command, args) => {
+                            const sha = args[args.length - 1];
+                            reads.push(sha);
+                            return { stdout: await pending.get(sha)!.promise, stderr: "", ecode: 0 };
+                        },
+                    },
+                    (_kind, error) => assert.fail(String(error)),
+                );
+                await loads.loadSeries(
+                    async () => shas,
+                    () => undefined,
+                    (value) => value,
+                );
+                if (started) {
+                    await new Promise<void>((resolve) => setImmediate(resolve));
+                    assert.strictEqual(reads.length, 2);
+                }
+                if (action === "pause") {
+                    loads.pause();
+                } else if (action === "dispose") {
+                    loads.dispose();
+                } else if (action === "switch") {
+                    loads.switchRepository({ topLevelDir: "/new" });
+                } else {
+                    await loads.loadSeries(
+                        async () => [],
+                        () => undefined,
+                    );
+                }
+                for (const read of pending.values()) {
+                    read.resolve("files");
+                }
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                assert.deepStrictEqual(reads, started ? shas.slice(0, 2) : [], `${action}, started=${started}`);
+                loads.dispose();
+            }
+        }
+    });
+
+    test("keeps the two-worker limit across repository switches with old reads still running", async () => {
+        const oldShas = ["a", "b", "c"].map((letter) => letter.repeat(40));
+        const newShas = ["d", "e"].map((letter) => letter.repeat(40));
+        const pending = new Map([...oldShas, ...newShas].map((sha) => [sha, deferred<string>()]));
+        const reads: string[] = [];
+        let running = 0;
+        let maximumRunning = 0;
+        const loads = new RepoDisplayLoads(
+            { topLevelDir: "/old" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args, opts) => {
+                    const sha = args[args.length - 1];
+                    reads.push(`${opts?.cwd}:${sha}`);
+                    maximumRunning = Math.max(maximumRunning, ++running);
+                    try {
+                        return { stdout: await pending.get(sha)!.promise, stderr: "", ecode: 0 };
+                    } finally {
+                        running--;
+                    }
+                },
+            },
+            (_kind, error) => assert.fail(String(error)),
+        );
+        await loads.loadSeries(
+            async () => oldShas,
+            () => undefined,
+            (value) => value,
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        loads.switchRepository({ topLevelDir: "/new" });
+        await loads.loadSeries(
+            async () => newShas,
+            () => undefined,
+            (value) => value,
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.strictEqual(reads.length, 2);
+        pending.get(oldShas[0])!.resolve("old-a");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.strictEqual(reads.length, 3);
+        pending.get(oldShas[1])!.resolve("old-b");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepStrictEqual(reads, [`/old:${oldShas[0]}`, `/old:${oldShas[1]}`, `/new:${newShas[0]}`, `/new:${newShas[1]}`]);
+        pending.get(newShas[0])!.resolve("new-d");
+        pending.get(newShas[1])!.resolve("new-e");
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.strictEqual(maximumRunning, 2);
+        assert.strictEqual(await loads.currentReader.readCommitFiles(newShas[0]), "new-d");
+        assert.strictEqual(reads.length, 4);
+        loads.dispose();
+    });
+
+    test("limits each prefetch batch to the cache capacity and reuses it on reload", async () => {
+        const shas = Array.from({ length: 501 }, (_unused, index) => index.toString(16).padStart(40, "0"));
+        const reads: string[] = [];
+        const loads = new RepoDisplayLoads(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => {
+                    reads.push(args[args.length - 1]);
+                    return { stdout: "files", stderr: "", ecode: 0 };
+                },
+            },
+            (_kind, error) => assert.fail(String(error)),
+        );
+        for (let reload = 0; reload < 2; reload++) {
+            await loads.loadSeries(
+                async () => shas,
+                () => undefined,
+                (value) => value,
+            );
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            assert.deepStrictEqual(reads, shas.slice(0, 500));
+        }
+        loads.dispose();
+    });
+
+    test("ignores speculative failures and lets demand reads retry", async () => {
+        const sha = "f".repeat(40);
+        let attempts = 0;
+        const errors: unknown[] = [];
+        const loads = new RepoDisplayLoads(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () => {
+                    if (++attempts === 1) {
+                        return { stdout: "", stderr: "prefetch failed", ecode: 1 };
+                    }
+                    return { stdout: "files", stderr: "", ecode: 0 };
+                },
+            },
+            (_kind, error) => errors.push(error),
+        );
+        await loads.loadSeries(
+            async () => [sha],
+            () => undefined,
+            (value) => value,
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepStrictEqual(errors, []);
+        assert.strictEqual(await loads.currentReader.readCommitFiles(sha), "files");
+        assert.strictEqual(attempts, 2);
+        loads.dispose();
+    });
+
     test("reports only current series and change reads as loading", async () => {
         const oldSeries = deferred<string>();
         const currentSeries = deferred<string>();
