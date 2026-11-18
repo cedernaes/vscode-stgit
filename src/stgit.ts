@@ -298,7 +298,13 @@ export class WorkTree extends Patch {
     }
     protected async doFetchDetails(): Promise<void> {
         const result = await Promise.all([this.reader.run("git", ["diff", "--raw", "--no-renames", "-z"]), this.fetchUnknownFiles()]);
-        this.deltas = Delta.fromDiff(result.join(""));
+        const byPath = new Map<string, Delta>();
+        for (const delta of Delta.fromDiff(result.join(""))) {
+            if (!byPath.has(delta.path) || delta.conflict) {
+                byPath.set(delta.path, delta);
+            }
+        }
+        this.deltas = [...byPath.values()];
     }
 }
 

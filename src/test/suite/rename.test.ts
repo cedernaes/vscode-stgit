@@ -40,6 +40,98 @@ suite("Rename Test Suite", () => {
         assert.deepStrictEqual(commands, ["diff"]);
     });
 
+    test("Lists conflicted worktree paths once, preferring unresolved status in either order", async () => {
+        for (const kinds of [
+            ["U", "M"],
+            ["M", "U"],
+        ]) {
+            const diff = [
+                ":100644 100644 abc123 def456 M\0before.txt\0",
+                ...kinds.map((kind) => `:100644 100644 abc123 def456 ${kind}\0conflicted.txt\0`),
+                ":100644 100644 abc123 def456 M\0after.txt\0",
+            ].join("");
+            const commands: string[] = [];
+            const reader = new RepoReader(
+                { topLevelDir: "/repo" },
+                {
+                    run: async (_command, args) => {
+                        commands.push(args[0]);
+                        return diff;
+                    },
+                    runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
+                },
+            );
+            const workTree = new WorkTree(reader, false);
+            await workTree.fetchDetails();
+            assert.deepStrictEqual(
+                workTree.deltas.map((delta) => [delta.path, delta.kind]),
+                [
+                    ["before.txt", "M"],
+                    ["conflicted.txt", "U"],
+                    ["after.txt", "M"],
+                ],
+            );
+            assert.deepStrictEqual(commands, ["diff"]);
+        }
+    });
+
+    test("Removes resolved conflicts from the worktree without losing neighboring changes", async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-conflict-"));
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+        try {
+            git("init", "-q");
+            git("config", "user.name", "Test");
+            git("config", "user.email", "test@example.org");
+            for (const name of ["a.txt", "b.txt", "z.txt"]) {
+                await fs.writeFile(path.join(dir, name), "base\n");
+            }
+            git("add", ".");
+            git("commit", "-qm", "initial");
+            git("checkout", "-qb", "incoming");
+            await fs.writeFile(path.join(dir, "b.txt"), "theirs\n");
+            git("commit", "-qam", "incoming change");
+            git("checkout", "-q", "-");
+            await fs.writeFile(path.join(dir, "b.txt"), "ours\n");
+            git("commit", "-qam", "local change");
+            assert.throws(() => git("merge", "--no-edit", "incoming"));
+            for (const name of ["a.txt", "z.txt"]) {
+                await fs.writeFile(path.join(dir, name), "modified\n");
+            }
+
+            const raw = Delta.fromDiff(git("diff", "--raw", "--no-renames", "-z"));
+            assert.deepStrictEqual(
+                raw.filter((delta) => delta.path === "b.txt").map((delta) => delta.kind),
+                ["U", "M"],
+            );
+            const reader = new RepoReader({ topLevelDir: dir }, { run, runCommand });
+            const conflicted = new WorkTree(reader, false);
+            await conflicted.fetchDetails();
+            assert.deepStrictEqual(
+                conflicted.deltas.map((delta) => [delta.path, delta.kind]),
+                [
+                    ["a.txt", "M"],
+                    ["b.txt", "U"],
+                    ["z.txt", "M"],
+                ],
+            );
+
+            await fs.writeFile(path.join(dir, "b.txt"), "resolved\n");
+            git("add", "--", "b.txt");
+            assert.strictEqual(git("ls-files", "-u"), "");
+            const resolved = new WorkTree(reader, false);
+            await resolved.fetchDetails();
+            assert.deepStrictEqual(
+                resolved.deltas.map((delta) => [delta.path, delta.kind]),
+                [
+                    ["a.txt", "M"],
+                    ["z.txt", "M"],
+                ],
+            );
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    });
+
     test("Ignores metadata-only worktree changes", async () => {
         const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-stat-"));
         const git = (...args: string[]) =>
