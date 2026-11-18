@@ -2,6 +2,8 @@ import type { run, runCommand } from "./util";
 
 export class RepoReader {
     readonly cwd: string;
+    private readonly commitFiles = new Map<string, string>();
+    private readonly commitFileReads = new Map<string, Promise<string>>();
 
     constructor(
         repo: { topLevelDir: string },
@@ -19,6 +21,37 @@ export class RepoReader {
 
     runCommand(command: Parameters<typeof runCommand>[0], args: string[], opts?: Parameters<typeof runCommand>[2]) {
         return this.commands.runCommand(command, args, { ...opts, env: { GIT_OPTIONAL_LOCKS: "0", ...opts?.env }, cwd: this.cwd });
+    }
+
+    readCommitFiles(sha: string): Promise<string> {
+        const cached = this.commitFiles.get(sha);
+        if (cached !== undefined) {
+            this.commitFiles.delete(sha);
+            this.commitFiles.set(sha, cached);
+            return Promise.resolve(cached);
+        }
+        const pending = this.commitFileReads.get(sha);
+        if (pending) {
+            return pending;
+        }
+        const read = this.runCommand("git", ["diff-tree", "--find-renames", "-z", "--no-commit-id", "-r", sha])
+            .then((result) => {
+                if (result.ecode !== 0) {
+                    throw new Error(result.stderr || `git diff-tree failed with exit code ${result.ecode}`);
+                }
+                const files = result.stdout;
+                this.commitFiles.set(sha, files);
+                if (this.commitFiles.size > 500) {
+                    const oldest = this.commitFiles.keys().next().value;
+                    if (oldest !== undefined) {
+                        this.commitFiles.delete(oldest);
+                    }
+                }
+                return files;
+            })
+            .finally(() => this.commitFileReads.delete(sha));
+        this.commitFileReads.set(sha, read);
+        return read;
     }
 }
 

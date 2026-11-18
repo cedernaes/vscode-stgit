@@ -216,7 +216,10 @@ abstract class Patch {
 
     fetchDetails(): Promise<void> {
         if (!this.detailsFetcher) {
-            this.detailsFetcher = this.doFetchDetails();
+            this.detailsFetcher = this.doFetchDetails().catch((error) => {
+                this.detailsFetcher = null;
+                throw error;
+            });
         }
         return this.detailsFetcher;
     }
@@ -264,8 +267,8 @@ export class StGitPatch extends Patch {
         return patch;
     }
     protected async doFetchDetails(): Promise<void> {
-        this.sha = await this.reader.run("stg", ["id", "--", this.label]);
-        const tree = await this.reader.run("git", ["diff-tree", ...RENAMEOPTS, "-z", "--no-commit-id", "-r", this.sha]);
+        this.sha ??= await this.reader.run("stg", ["id", "--", this.label]);
+        const tree = await this.reader.readCommitFiles(this.sha);
         this.deltas = Delta.fromDiff(tree);
     }
 }
@@ -365,7 +368,7 @@ export class History extends Patch {
         return lines;
     }
     protected async doFetchDetails(): Promise<void> {
-        const tree = await this.reader.run("git", ["diff-tree", ...RENAMEOPTS, "-z", "--no-commit-id", "-r", this.sha]);
+        const tree = await this.reader.readCommitFiles(this.sha);
         this.deltas = Delta.fromDiff(tree);
     }
     static async fromRev(reader: RepoReader, rev: string, limit: number) {

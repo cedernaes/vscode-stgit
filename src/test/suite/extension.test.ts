@@ -107,6 +107,56 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(new WorkTree(reader, false).rowId, "W:");
     });
 
+    test("Shares cached files across reloaded patch and history rows using the listed commit SHA", async () => {
+        const calls: string[][] = [];
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => assert.fail("Commit file reads must check the exit status"),
+                runCommand: async (command, args) => {
+                    assert.strictEqual(command, "git");
+                    assert.strictEqual(args[0], "diff-tree");
+                    calls.push(args);
+                    return { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const sha = "a".repeat(40);
+        const first = StGitPatch.fromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const reloaded = StGitPatch.fromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const history = new History(reader, sha, "Committed patch");
+        await Promise.all([first.fetchDetails(), reloaded.fetchDetails(), history.fetchDetails()]);
+        assert.strictEqual(calls.length, 1);
+        assert.strictEqual(first.deltas[0].path, "file.txt");
+        assert.notStrictEqual(first.deltas[0], reloaded.deltas[0]);
+        assert.notStrictEqual(first.deltas[0], history.deltas[0]);
+
+        const refreshedSha = "b".repeat(40);
+        const refreshed = StGitPatch.fromSeries(` > ${refreshedSha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        await refreshed.fetchDetails();
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[1][calls[1].length - 1], refreshedSha);
+    });
+
+    test("Retries failed commit details on the same row", async () => {
+        let attempts = 0;
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () =>
+                    ++attempts === 1
+                        ? { stdout: "", stderr: "read failed", ecode: 1 }
+                        : { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 },
+            },
+        );
+        const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} retry-patch # Retry patch`, "Retry patch\n", reader);
+        await assert.rejects(patch.fetchDetails(), /read failed/);
+        await patch.fetchDetails();
+        assert.strictEqual(attempts, 2);
+        assert.strictEqual(patch.deltas[0].path, "file.txt");
+    });
+
     test("Shows the work-tree expansion state in its header", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
