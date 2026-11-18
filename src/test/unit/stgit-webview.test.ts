@@ -5,7 +5,7 @@ import * as vm from "vm";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
-import { stgitWebviewHtml } from "../../stgit-webview";
+import { reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
 import type { StGitViewState } from "../../stgit-webview";
 
 async function until(condition: () => boolean) {
@@ -17,6 +17,110 @@ async function until(condition: () => boolean) {
     }
     assert.ok(condition(), "webview did not update in time");
 }
+
+suite("StGit view snapshots", () => {
+    function snapshot(): StGitViewState {
+        return {
+            branch: "feature/snapshots",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "+:patch-a" },
+            loading: false,
+            editing: { kind: "create", body: "Draft" },
+            rows: ["patch-a", "patch-b"].map((name) => ({
+                id: `+:${name}`,
+                kind: "+",
+                symbol: "+",
+                description: name,
+                expanded: true,
+                marked: false,
+                empty: false,
+                highlighted: false,
+                files: ["first", "second"].map((file) => ({ path: `${name}/${file}.ts`, name: file, status: "Modified", kind: "M", highlighted: false })),
+            })),
+        };
+    }
+
+    test("accepts the initial snapshot and reuses an identical cloned snapshot", () => {
+        const previous = snapshot();
+        assert.strictEqual(reconcileStGitViewState(null, previous), previous);
+        assert.strictEqual(reconcileStGitViewState(previous, snapshot()), previous);
+    });
+
+    test("metadata-only updates preserve the table, selection and editing references", () => {
+        const previous = snapshot();
+        const incoming = { ...snapshot(), loading: true, branch: "feature/updated" };
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.notStrictEqual(next, previous);
+        assert.strictEqual(next.loading, true);
+        assert.strictEqual(next.branch, incoming.branch);
+        assert.strictEqual(next.rows, previous.rows);
+        assert.strictEqual(next.selected, previous.selected);
+        assert.strictEqual(next.editing, previous.editing);
+    });
+
+    test("a file update replaces only its file and ancestor references without mutating either snapshot", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.rows[0].files[0].status = "Added";
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.notStrictEqual(next.rows, previous.rows);
+        assert.notStrictEqual(next.rows[0], previous.rows[0]);
+        assert.notStrictEqual(next.rows[0].files, previous.rows[0].files);
+        assert.strictEqual(next.rows[0].files[0], incoming.rows[0].files[0]);
+        assert.strictEqual(next.rows[0].files[1], previous.rows[0].files[1]);
+        assert.strictEqual(next.rows[1], previous.rows[1]);
+        assert.deepStrictEqual(previous, snapshot());
+        assert.notStrictEqual(incoming.rows[1], previous.rows[1]);
+        assert.deepStrictEqual(next, incoming);
+    });
+
+    test("reordering patches preserves their identities and reordering files preserves surviving file identities", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.rows.reverse();
+        const reordered = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(reordered.rows[0], previous.rows[1]);
+        assert.strictEqual(reordered.rows[1], previous.rows[0]);
+
+        incoming.rows[0].files.reverse();
+        const next = reconcileStGitViewState(reordered, incoming);
+        assert.strictEqual(next.rows[0].files[0], previous.rows[1].files[1]);
+        assert.strictEqual(next.rows[0].files[1], previous.rows[1].files[0]);
+        assert.strictEqual(next.rows[1], previous.rows[0]);
+    });
+
+    test("insertions and removals retain surviving patches and files", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.rows.unshift({ ...snapshot().rows[0], id: "+:patch-new" });
+        incoming.rows[1].files.shift();
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.rows.length, 3);
+        assert.strictEqual(next.rows[0], incoming.rows[0]);
+        assert.strictEqual(next.rows[1].files.length, 1);
+        assert.strictEqual(next.rows[1].files[0], previous.rows[0].files[1]);
+        assert.strictEqual(next.rows[2], previous.rows[1]);
+
+        incoming.rows.splice(0, 2);
+        const removed = reconcileStGitViewState(next, incoming);
+        assert.strictEqual(removed.rows.length, 1);
+        assert.strictEqual(removed.rows[0], previous.rows[1]);
+    });
+
+    test("selection and draft updates remain visible while rows are reused", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.selected = { patchId: "+:patch-b", path: "patch-b/first.ts" };
+        incoming.editing = { kind: "edit", body: "Updated draft" };
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.rows, previous.rows);
+        assert.strictEqual(next.selected, incoming.selected);
+        assert.strictEqual(next.editing, incoming.editing);
+        assert.strictEqual(reconcileStGitViewState(next, { ...incoming, editing: null }).editing, null);
+    });
+});
 
 suite("StGit webview", () => {
     test("loads the compiled React bundle and stylesheet under a restrictive CSP", () => {
@@ -291,11 +395,13 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.activeElement, unrelated);
 
             renderedRows.length = 0;
+            renderedRegions.length = 0;
             state.selected = { patchId: "+:patch-b", path: "patch-b.ts" };
             state.loading = true;
             render();
             await until(() => !!dom.window.document.querySelector(".loading.active"));
             assert.deepStrictEqual(renderedRows, []);
+            assert.deepStrictEqual(renderedRegions, ["header"]);
             assert.strictEqual(dom.window.document.activeElement, unrelated);
 
             state.editing = { kind: "create", body: "Initial draft" };
@@ -321,6 +427,14 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
             assert.strictEqual(editor.value, "Updated draft");
             assert.strictEqual(dom.window.document.activeElement, editor);
+
+            renderedRows.length = 0;
+            state.rows.reverse();
+            render();
+            await until(() => dom.window.document.querySelector("tbody tr[data-row]")?.getAttribute("data-patch-id") === "+:patch-b");
+            assert.deepStrictEqual(renderedRows, []);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
+            assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
         } finally {
             dom.window.close();
         }

@@ -1,5 +1,6 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { reconcileStGitViewState } from "../stgit-webview";
 import type { StGitViewRow, StGitViewState } from "../stgit-webview";
 
 type Selection = StGitViewState["selected"];
@@ -57,8 +58,9 @@ export function App() {
                 focusEditor.current = true;
             }
             editingRef.current = !!event.data.state.editing;
-            setSelected(event.data.state.selected);
-            setState(event.data.state);
+            const incoming = event.data.state;
+            setSelected((previous) => (previous.patchId === incoming.selected.patchId && previous.path === incoming.selected.path ? previous : incoming.selected));
+            setState((previous) => reconcileStGitViewState(previous, incoming));
         };
         window.addEventListener("message", onMessage);
         api.postMessage({ type: "ready" });
@@ -252,12 +254,6 @@ const PatchTable = memo(function PatchTable({ rows, selected, choose }: { rows?:
     );
 });
 
-function sameFile(previous: ViewFile, next: ViewFile): boolean {
-    return (
-        previous.path === next.path && previous.name === next.name && previous.status === next.status && previous.kind === next.kind && previous.highlighted === next.highlighted
-    );
-}
-
 function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
     return (
         previous.id === next.id &&
@@ -272,33 +268,25 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
     );
 }
 
-const PatchSection = memo(
-    function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
-        return (
-            <>
-                <PatchRow patch={patch} isSelected={!!selected && selected.path === undefined} choose={choose} />
-                {patch.expanded &&
-                    (patch.files.length ? (
-                        patch.files.map((file) => <FileRow key={file.path} patchId={patch.id} file={file} isSelected={selected?.path === file.path} choose={choose} />)
-                    ) : (
-                        <tr className="empty">
-                            <td />
-                            <td />
-                            <td className="name" colSpan={2}>
-                                {patch.kind === "I" || patch.kind === "W" ? "No changes" : "No files"}
-                            </td>
-                        </tr>
-                    ))}
-            </>
-        );
-    },
-    (previous, next) =>
-        previous.choose === next.choose &&
-        previous.selected?.patchId === next.selected?.patchId &&
-        previous.selected?.path === next.selected?.path &&
-        samePatchHeader(previous.patch, next.patch) &&
-        previous.patch.files.every((file, index) => sameFile(file, next.patch.files[index])),
-);
+const PatchSection = memo(function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
+    return (
+        <>
+            <PatchRow patch={patch} isSelected={!!selected && selected.path === undefined} choose={choose} />
+            {patch.expanded &&
+                (patch.files.length ? (
+                    patch.files.map((file) => <FileRow key={file.path} patchId={patch.id} file={file} isSelected={selected?.path === file.path} choose={choose} />)
+                ) : (
+                    <tr className="empty">
+                        <td />
+                        <td />
+                        <td className="name" colSpan={2}>
+                            {patch.kind === "I" || patch.kind === "W" ? "No changes" : "No files"}
+                        </td>
+                    </tr>
+                ))}
+        </>
+    );
+});
 
 const PatchRow = memo(
     function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
@@ -362,31 +350,28 @@ const PatchRow = memo(
     (previous, next) => previous.choose === next.choose && previous.isSelected === next.isSelected && samePatchHeader(previous.patch, next.patch),
 );
 
-const FileRow = memo(
-    function FileRow({ patchId, file, isSelected, choose }: { patchId: string; file: ViewFile; isSelected: boolean; choose: Choose }) {
-        const row = { patchId, path: file.path };
-        return (
-            <tr
-                data-row="true"
-                data-patch-id={patchId}
-                data-path={file.path}
-                data-kind={file.kind}
-                className={`entry file${file.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
-                tabIndex={isSelected ? 0 : -1}
-                aria-selected={isSelected}
-                title={`${file.status}: ${file.name}`}
-                onClick={(event) => choose(row, event.currentTarget)}
-                onDoubleClick={(event) => {
-                    choose(row, event.currentTarget);
-                    api.postMessage({ type: "command", command: "stgit.toggleExpand" });
-                }}
-            >
-                <td />
-                <td className="symbol">{file.kind}</td>
-                <td className="name">{file.name}</td>
-                <td>{file.status}</td>
-            </tr>
-        );
-    },
-    (previous, next) => previous.choose === next.choose && previous.patchId === next.patchId && previous.isSelected === next.isSelected && sameFile(previous.file, next.file),
-);
+const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { patchId: string; file: ViewFile; isSelected: boolean; choose: Choose }) {
+    const row = { patchId, path: file.path };
+    return (
+        <tr
+            data-row="true"
+            data-patch-id={patchId}
+            data-path={file.path}
+            data-kind={file.kind}
+            className={`entry file${file.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
+            tabIndex={isSelected ? 0 : -1}
+            aria-selected={isSelected}
+            title={`${file.status}: ${file.name}`}
+            onClick={(event) => choose(row, event.currentTarget)}
+            onDoubleClick={(event) => {
+                choose(row, event.currentTarget);
+                api.postMessage({ type: "command", command: "stgit.toggleExpand" });
+            }}
+        >
+            <td />
+            <td className="symbol">{file.kind}</td>
+            <td className="name">{file.name}</td>
+            <td>{file.status}</td>
+        </tr>
+    );
+});
