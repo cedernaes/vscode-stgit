@@ -30,6 +30,29 @@ export interface StGitNavigation {
     selectionVersion: number;
 }
 
+// View state that lives in the webview; saved with setState() because VS Code recreates the webview when it is hidden or moved
+export interface StGitWebviewState {
+    cursor?: Pick<StGitViewState, "selected" | "selectionVersion">;
+    scrollY?: number;
+    composer?: { selectionStart: number; selectionEnd: number; height: string };
+}
+
+// Saved state may come from another version of the webview, so each field is kept only if it has the expected shape
+export function parseStGitWebviewState(raw: unknown): StGitWebviewState {
+    const { cursor, scrollY, composer } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
+    const state: StGitWebviewState = {};
+    if (typeof cursor?.selected?.patchId === "string" && ["string", "undefined"].includes(typeof cursor.selected.path) && Number.isSafeInteger(cursor.selectionVersion)) {
+        state.cursor = cursor;
+    }
+    if (typeof scrollY === "number") {
+        state.scrollY = scrollY;
+    }
+    if (Number.isSafeInteger(composer?.selectionStart) && Number.isSafeInteger(composer?.selectionEnd) && typeof composer.height === "string") {
+        state.composer = composer;
+    }
+    return state;
+}
+
 export function reconcileStGitSelection(selected: StGitViewState["selected"], previous: StGitViewRow[], rows: StGitViewRow[]): StGitViewState["selected"] {
     const patch = rows.find((row) => row.id === selected.patchId);
     const oldPatch = previous.find((row) => row.id === selected.patchId);

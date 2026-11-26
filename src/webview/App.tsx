@@ -1,7 +1,7 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
-import type { StGitNavigation, StGitViewRow, StGitViewState } from "../stgit-webview";
+import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
+import type { StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
 
 type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
@@ -12,17 +12,14 @@ type ExtensionMessage =
     | { type: "command"; command: string }
     | { type: "draft" | "submit"; body: string };
 
-interface PersistedViewState {
-    scrollY: number;
-}
-
 declare function acquireVsCodeApi(): {
     postMessage(message: ExtensionMessage): void;
-    getState(): PersistedViewState | undefined;
-    setState(state: PersistedViewState): void;
+    getState(): unknown;
+    setState(state: StGitWebviewState): void;
 };
 
 const api = acquireVsCodeApi();
+const savedState = parseStGitWebviewState(api.getState());
 const command = (command: string) => api.postMessage({ type: "command", command });
 
 function matchesSelection(row: HTMLTableRowElement, selection: Selection): boolean {
@@ -40,7 +37,8 @@ export function App() {
     const selectionVersion = useRef(0);
     const [draft, setDraft] = useState("");
     const focusOrigin = useRef<Element | null>(null);
-    const restoreScroll = useRef(api.getState()?.scrollY);
+    // What the previous incarnation of this webview saved; null once it has been restored
+    const restoring = useRef<StGitWebviewState | null>(savedState);
     const messageRef = useRef<HTMLTextAreaElement>(null);
 
     const choose = useCallback<Choose>((selection, row) => {
@@ -56,11 +54,27 @@ export function App() {
         }
     }, []);
 
-    useEffect(() => {
-        const saveScroll = () => api.setState({ scrollY: window.scrollY });
-        window.addEventListener("scroll", saveScroll, { passive: true });
-        return () => window.removeEventListener("scroll", saveScroll);
+    // Saves the live view state, but never before the previous state has been restored
+    const persist = useCallback(() => {
+        if (restoring.current) {
+            return;
+        }
+        const composer = messageRef.current;
+        api.setState({
+            cursor: { selected: selectedRef.current, selectionVersion: selectionVersion.current },
+            scrollY: window.scrollY,
+            composer: composer ? { selectionStart: composer.selectionStart, selectionEnd: composer.selectionEnd, height: composer.style.height } : undefined,
+        });
     }, []);
+
+    useEffect(persist);
+
+    useEffect(() => {
+        // Scrolling, caret movement and resizing the message editor do not rerender
+        const events = ["scroll", "keyup", "mouseup"];
+        events.forEach((type) => window.addEventListener(type, persist, { passive: true }));
+        return () => events.forEach((type) => window.removeEventListener(type, persist));
+    }, [persist]);
 
     useEffect(() => {
         let currentState: StGitViewState | null = null;
@@ -105,7 +119,10 @@ export function App() {
             }
             const incoming = event.data.state;
             const previous = currentState;
-            const selection = reconcileStGitSelection(previous ? selectedRef.current : incoming.selected, previous?.rows ?? [], incoming.rows);
+            // A new webview adopts the host's cursor unless its predecessor saved a movement the host never received
+            const savedCursor = restoring.current?.cursor;
+            const initial = savedCursor && savedCursor.selectionVersion > incoming.selectionVersion ? savedCursor : incoming;
+            const selection = reconcileStGitSelection(previous ? selectedRef.current : initial.selected, previous?.rows ?? [], incoming.rows);
             const focusedRow = document.activeElement?.closest<HTMLTableRowElement>("tr[data-row]");
             if (
                 (focusedRow && !matchesSelection(focusedRow, selection) && matchesSelection(focusedRow, selectedRef.current)) ||
@@ -118,7 +135,7 @@ export function App() {
                 setDraft(incoming.editing.body);
             }
             if (!previous) {
-                selectionVersion.current = incoming.selectionVersion;
+                selectionVersion.current = initial.selectionVersion;
                 selectedRef.current = incoming.selected;
             }
             choose(selection);
@@ -144,9 +161,16 @@ export function App() {
     }, []);
 
     useLayoutEffect(() => {
-        if (state && restoreScroll.current !== undefined) {
-            window.scrollTo(0, restoreScroll.current);
-            restoreScroll.current = undefined;
+        if (state && restoring.current) {
+            const { scrollY, composer } = restoring.current;
+            if (scrollY !== undefined) {
+                window.scrollTo(0, scrollY);
+            }
+            if (composer && messageRef.current) {
+                messageRef.current.style.height = composer.height;
+                messageRef.current.setSelectionRange(composer.selectionStart, composer.selectionEnd);
+            }
+            restoring.current = null;
         }
         if (focusOrigin.current) {
             const row = document.querySelector<HTMLElement>("tr[data-row].selected");
@@ -174,16 +198,25 @@ export function App() {
                 api.postMessage({ type: "command", command: "stgit.toggleExpand" });
                 return;
             }
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+            // With a modifier the page keys belong to VS Code, e.g. Ctrl+PageDown switches editor tabs
+            const paging = (event.key === "PageDown" || event.key === "PageUp") && !event.ctrlKey && !event.altKey && !event.metaKey;
+            if (!paging && !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
                 return;
             }
             event.preventDefault();
             const entries = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")];
             const current = entries.findIndex((row) => matchesSelection(row, selectedRef.current));
-            const step = event.key === "ArrowDown" ? 1 : -1;
+            const from = entries[current];
+            // A page is one row less than fits in the window, so the row at its edge stays visible
+            const page = from ? Math.max(1, Math.floor(window.innerHeight / from.getBoundingClientRect().height) - 1) : 1;
+            const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : event.key === "PageDown" ? page : -page;
             const index = event.key === "Home" ? 0 : event.key === "End" ? entries.length - 1 : Math.max(0, Math.min(entries.length - 1, current + step));
             const next = entries[index];
             if (next?.dataset.patchId) {
+                if (paging && from) {
+                    // Scroll as far as the cursor moves, so it keeps its place in the window as in a text editor
+                    window.scrollBy(0, next.getBoundingClientRect().top - from.getBoundingClientRect().top);
+                }
                 choose({ patchId: next.dataset.patchId, path: next.dataset.path }, next);
                 next.scrollIntoView({ block: "nearest" });
             }

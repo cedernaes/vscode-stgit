@@ -5,8 +5,9 @@ import * as vm from "vm";
 import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
-import { reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
-import type { StGitNavigation, StGitViewState } from "../../stgit-webview";
+import * as ts from "typescript";
+import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
+import type { StGitNavigation, StGitViewState, StGitWebviewState } from "../../stgit-webview";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -155,6 +156,24 @@ suite("StGit view snapshots", () => {
         const selected = { patchId: "missing" };
         assert.strictEqual(reconcileStGitSelection(selected, rows, []), selected);
         assert.deepStrictEqual(reconcileStGitSelection(selected, [], [{ ...rows[0], id: "I:", kind: "I" }]), { patchId: "I:" });
+    });
+
+    test("saved webview state survives serialization and loses only the fields that cannot be trusted", () => {
+        const saved: Required<StGitWebviewState> = {
+            cursor: { selected: { patchId: "P:patch-a", path: "patch-a/first.ts" }, selectionVersion: 4 },
+            scrollY: 140,
+            composer: { selectionStart: 3, selectionEnd: 7, height: "260px" },
+        };
+        const { cursor, scrollY, composer } = saved;
+        const onHeader = { selected: { patchId: "P:patch-a" }, selectionVersion: 4 };
+        assert.deepStrictEqual(parseStGitWebviewState(JSON.parse(JSON.stringify(saved))), saved);
+        assert.deepStrictEqual(parseStGitWebviewState({ cursor: onHeader }), { cursor: onHeader });
+        assert.deepStrictEqual(parseStGitWebviewState(undefined), {});
+        assert.deepStrictEqual(parseStGitWebviewState("scrollY"), {});
+        assert.deepStrictEqual(parseStGitWebviewState({ scrollY: 60, filter: "from a newer version" }), { scrollY: 60 });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: { patchId: 7 }, selectionVersion: 4 } }), { scrollY, composer });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: cursor.selected } }), { scrollY, composer });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140", composer: { selectionStart: 3, selectionEnd: 7 } }), { cursor });
     });
 });
 
@@ -797,5 +816,213 @@ suite("StGit webview", () => {
             shortcuts.find((binding) => binding.command === "stgit.submitComment")?.when,
             "activeWebviewPanelId == stgit && stgitEditing && !inQuickOpen && !terminalFocus",
         );
+    });
+
+    // Starts the compiled bundle the way VS Code does when it creates the webview again: only the saved state is carried over.
+    async function openWebview(saved: unknown) {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number; body?: string }[] = [];
+        const view = { saved, scrollY: 0 };
+        Object.defineProperty(dom.window, "scrollY", { get: () => view.scrollY });
+        Object.defineProperty(dom.window, "scrollTo", {
+            value: (_x: number, scrollY: number) => {
+                view.scrollY = scrollY;
+                dom.window.dispatchEvent(new dom.window.Event("scroll"));
+            },
+        });
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => view.saved,
+                setState: (state: unknown) => {
+                    view.saved = JSON.parse(JSON.stringify(state));
+                },
+            }),
+        });
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
+        await until(() => messages.some((message) => message.type === "ready"));
+        const render = (state: StGitViewState) => {
+            dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        };
+        const selectedRow = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
+        return { dom, document: dom.window.document, messages, view, render, selectedRow };
+    }
+
+    test("a recreated webview restores the cursor, scroll position and commit message editor", async () => {
+        // Required<> keeps a newly added saved field from compiling until this scenario changes it and sees it restored.
+        const expected: Required<StGitWebviewState> = {
+            cursor: { selected: { patchId: "P:patch-b", path: "patch-b/second.ts" }, selectionVersion: 1 },
+            scrollY: 140,
+            composer: { selectionStart: 3, selectionEnd: 7, height: "260px" },
+        };
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const host: StGitViewState = {
+            branch: "feature/recreation",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "I:" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            rows: [
+                { ...row, id: "P:patch-a", description: "Patch A", expanded: false, marked: true },
+                { ...row, id: "P:patch-b", description: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
+                { ...row, id: "I:", kind: "I", symbol: "Index", description: "Index" },
+            ],
+        };
+        const webviews: Awaited<ReturnType<typeof openWebview>>[] = [];
+        const open = async (saved: unknown, state: StGitViewState) => {
+            const webview = await openWebview(saved);
+            webviews.push(webview);
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            return webview;
+        };
+        try {
+            const first = await open(undefined, host);
+            first.document.querySelector<HTMLTableRowElement>('tr[data-path="patch-b/second.ts"]')!.click();
+            first.dom.window.scrollTo(0, 140);
+            host.editing = { kind: "edit", body: "Commit message" };
+            first.render(host);
+            await until(() => !!first.document.querySelector("textarea"));
+            const editor = first.document.querySelector("textarea")!;
+            Object.getOwnPropertyDescriptor(first.dom.window.HTMLTextAreaElement.prototype, "value")!.set!.call(editor, "Draft text");
+            editor.dispatchEvent(new first.dom.window.Event("input", { bubbles: true }));
+            await until(() => first.messages.at(-1)?.type === "draft");
+            editor.setSelectionRange(3, 7);
+            editor.style.height = "260px";
+            editor.dispatchEvent(new first.dom.window.MouseEvent("mouseup", { bubbles: true }));
+            assert.deepStrictEqual(first.view.saved, expected);
+
+            // The extension host outlives the webview and remembers what it was told.
+            for (const message of first.messages) {
+                if (message.type === "select") {
+                    host.selected = { patchId: message.patchId!, path: message.path };
+                    host.selectionVersion = message.selectionVersion!;
+                } else if (message.type === "draft") {
+                    host.editing.body = message.body!;
+                }
+            }
+
+            const second = await open(first.view.saved, host);
+            const restoredEditor = second.document.querySelector("textarea")!;
+            assert.strictEqual(second.document.querySelector("table")!.outerHTML, first.document.querySelector("table")!.outerHTML);
+            assert.strictEqual(restoredEditor.value, "Draft text");
+            assert.strictEqual(second.document.activeElement, restoredEditor);
+            assert.deepStrictEqual([restoredEditor.selectionStart, restoredEditor.selectionEnd, restoredEditor.style.height], [3, 7, "260px"]);
+            assert.strictEqual(second.view.scrollY, 140);
+            // The live state is saved again after rendering, so a saved field that was not restored shows up here.
+            await until(() => second.view.saved !== first.view.saved);
+            assert.deepStrictEqual(second.view.saved, expected);
+            assert.ok(!second.messages.some((message) => message.type === "select"), "a host that knows the cursor needs no correction");
+
+            const missedByHost = await open(first.view.saved, { ...host, selected: { patchId: "I:" }, selectionVersion: 0 });
+            assert.strictEqual(missedByHost.selectedRow()?.dataset.path, "patch-b/second.ts");
+            assert.deepStrictEqual(missedByHost.messages.at(-1), { type: "select", patchId: "P:patch-b", path: "patch-b/second.ts", selectionVersion: 1 });
+
+            const movedByHost = await open(first.view.saved, { ...host, selected: { patchId: "I:" } });
+            assert.strictEqual(movedByHost.selectedRow()?.dataset.patchId, "I:", "the host's cursor wins unless the saved one is newer");
+            assert.ok(!movedByHost.messages.some((message) => message.type === "select"));
+        } finally {
+            webviews.forEach((webview) => webview.dom.window.close());
+        }
+    });
+
+    test("PageDown and PageUp move the cursor by a page and scroll the page along with it", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, view, messages } = webview;
+        // jsdom has no layout: rows are 20px high in a window that fits five of them.
+        Object.defineProperty(dom.window, "innerHeight", { value: 100 });
+        Object.defineProperty(dom.window, "scrollBy", { value: (_x: number, y: number) => dom.window.scrollTo(0, view.scrollY + y) });
+        dom.window.HTMLTableRowElement.prototype.getBoundingClientRect = function () {
+            return { top: [...document.querySelectorAll("tr[data-row]")].indexOf(this) * 20 - view.scrollY, height: 20 } as DOMRect;
+        };
+        // Reports whether the webview handled the key itself instead of leaving it to the browser.
+        const press = (key: string, modifiers = {}) => !dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, cancelable: true, ...modifiers }));
+        const cursorAt = async (path: string | undefined, scrollY: number) => {
+            await until(() => webview.selectedRow()?.dataset.path === path);
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+            assert.strictEqual(view.scrollY, scrollY);
+        };
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        try {
+            webview.render({
+                branch: "feature/paging",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "W:" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                rows: [
+                    {
+                        id: "W:",
+                        kind: "W",
+                        symbol: "Work Tree",
+                        description: "Work Tree",
+                        expanded: true,
+                        marked: false,
+                        empty: false,
+                        highlighted: false,
+                        files: Array.from({ length: 12 }, (_, index) => file(`file-${index + 1}`)),
+                    },
+                ],
+            });
+            await until(() => !!webview.selectedRow());
+
+            assert.strictEqual(press("PageDown"), true);
+            await cursorAt("file-4", 80);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "W:", path: "file-4", selectionVersion: 1 });
+            press("PageDown");
+            press("PageDown");
+            await cursorAt("file-12", 240);
+            press("PageDown");
+            await cursorAt("file-12", 240);
+            press("PageUp");
+            await cursorAt("file-8", 160);
+
+            assert.strictEqual(press("PageUp", { ctrlKey: true }), false, "Ctrl+PageUp is left to VS Code, which switches editor tabs");
+            await cursorAt("file-8", 160);
+
+            press("PageUp");
+            press("PageUp");
+            press("PageUp");
+            await cursorAt(undefined, 0);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("every piece of webview state is saved, kept by the host or deliberately transient", () => {
+        // How each state holder in App.tsx survives VS Code recreating the webview. New state fails this test until it is listed here;
+        // saved state must also be added to StGitWebviewState, which the recreation test above then refuses to compile without.
+        const survival = {
+            saved: ["selected", "selectedRef", "selectionVersion", "messageRef"],
+            host: ["state", "currentState", "draft"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation"],
+        };
+        const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
+        const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+        const found: string[] = [];
+        const visit = (node: ts.Node) => {
+            if (ts.isVariableDeclaration(node)) {
+                const hook = node.initializer && ts.isCallExpression(node.initializer) ? node.initializer.expression.getText() : "";
+                const reassigned = ts.isVariableStatement(node.parent.parent) && (node.parent.flags & ts.NodeFlags.Let) !== 0;
+                if (hook === "useState" || hook === "useRef" || reassigned) {
+                    found.push(ts.isArrayBindingPattern(node.name) ? node.name.elements[0].getText() : node.name.getText());
+                }
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(source);
+        assert.deepStrictEqual(found.sort(), Object.values(survival).flat().sort(), "decide how new webview state survives recreation and list it in this test");
     });
 });
