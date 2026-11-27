@@ -9,7 +9,7 @@ export interface StGitViewRow {
     marked: boolean;
     empty: boolean;
     highlighted: boolean;
-    files: { path: string; name: string; status: string; kind: string; highlighted: boolean }[];
+    files: { path: string; name: string; status: string; kind: string; highlighted: boolean; submodule?: boolean }[];
 }
 
 export interface StGitViewState {

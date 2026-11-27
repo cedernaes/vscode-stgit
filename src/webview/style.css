@@ -200,6 +200,17 @@ tr.highlighted:not(.selected) {
 .file td:last-child {
     font-weight: 600;
 }
+/* Placed before the path so that it lines up from row to row and long paths never cut it off */
+.file .tag {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 0 4px;
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    font-size: 0.85em;
+    line-height: 13px;
+    color: var(--vscode-terminal-ansiCyan, var(--vscode-charts-blue));
+}
 .file[data-kind="U"] .symbol,
 .file[data-kind="U"] td:last-child {
     color: var(--vscode-gitDecoration-conflictingResourceForeground, var(--vscode-terminal-ansiBrightRed));
@@ -229,6 +240,7 @@ tr.highlighted:not(.selected) {
     color: var(--vscode-editorWarning-foreground, var(--vscode-terminal-ansiBrightYellow));
 }
 tr.selected .name,
+tr.selected .tag,
 tr.selected .symbol,
 tr.selected td:last-child,
 tr.selected .mark {

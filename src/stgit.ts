@@ -586,10 +586,11 @@ class StGitDoc {
                 // A collapsed row only shows how many files it has
                 files: (patch.isExpanded ? patch.deltas : []).map((delta) => ({
                     path: delta.path,
-                    name: `${delta.path}${delta.destPath ? ` → ${delta.destPath}` : ""}${delta.isSubmodule ? " [submodule]" : ""}`,
+                    name: `${delta.path}${delta.destPath ? ` → ${delta.destPath}` : ""}`,
                     status: delta.statusLabel,
                     kind: delta.kind,
                     highlighted: this.highlightPaths?.has(delta.path) ?? false,
+                    submodule: delta.isSubmodule,
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
