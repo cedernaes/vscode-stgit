@@ -16,6 +16,10 @@ repository. Changes up to that version are documented in its
 
 - The stgit buffer is now a web view with stricter controls of navigation. This obviates a bunch of issues with overloaded keyboard shortcuts and vim mode quirks.
 
+### Fixed
+
+- Expanding or collapsing patches, marking patches, viewing diffs and opening or cancelling the commit message editor no longer reload the patch series, index and work tree. Since 1.0.1, every command did.
+
 ## [1.1.2] - 2026-11-10
 
 ### Fixed

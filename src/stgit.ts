@@ -181,10 +181,14 @@ abstract class Patch {
         return this.symbol;
     }
 
-    async updateFromOld(old: Patch) {
+    // Takes over the view state of the row this patch replaces, which the user may have changed while this patch was loading
+    inherit(old: Patch, redraw: () => void) {
         this.marked = old.marked;
-        if (this.expanded !== old.expanded) {
-            await this.toggleExpanded();
+        this.expanded = old.expanded;
+        if (this.expanded && !this.detailsFetcher) {
+            // Keep showing the previous files until this patch's own have been read
+            this.deltas = old.deltas;
+            void this.fetchDetails().then(redraw, () => undefined);
         }
     }
     getLines(): string[] {
@@ -243,9 +247,13 @@ abstract class Patch {
         return this.commitMessage;
     }
 
+    // The state changes at once, so that a reload in between cannot lose it; the promise settles when the files are known
     async toggleExpanded() {
-        await this.fetchDetails();
         this.expanded = !this.expanded;
+        await this.fetchDetails().catch((error) => {
+            this.expanded = false;
+            throw error;
+        });
     }
 }
 
@@ -519,6 +527,10 @@ class StGitDoc {
         return this.mutations.run(action);
     }
 
+    runCommand<T>(name: string, action: () => T | Promise<T>): T | Promise<T> {
+        return this.mutations.command(name, action);
+    }
+
     private get patches() {
         return [...this.history, ...this.applied, this.index, this.workTree, ...this.popped];
     }
@@ -640,6 +652,13 @@ class StGitDoc {
                 if (this.stgMissing) {
                     this.warnAboutMissingStGit();
                 }
+                const shown = new Map(this.patches.map((patch) => [patch.rowId, patch]));
+                for (const patch of [...state.patches, ...state.history]) {
+                    const old = shown.get(patch.rowId);
+                    if (old && old !== patch) {
+                        patch.inherit(old, this.notifyDirty);
+                    }
+                }
                 this.popped = state.patches.filter((p) => p.kind === "-");
                 this.applied = state.patches.filter((p) => p.kind !== "-");
                 this.baseSha = state.baseSha;
@@ -654,7 +673,6 @@ class StGitDoc {
     }
 
     private async readSeries(reader: RepoReader) {
-        const old = new Map(this.patches.map((p) => [p.label, p]));
         const [branch, upstream, series, base, top, gitHead] = await Promise.all([
             reader.run("git", ["symbolic-ref", "--short", "HEAD"]),
             reader.run("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { inhibitLogging: true }),
@@ -676,17 +694,9 @@ class StGitDoc {
             const sha = line.slice(3, 43);
             return StGitPatch.fromSeries(line, messagesBySha.get(sha) ?? "", reader);
         });
-        await Promise.all(
-            patches.map(async (patch) => {
-                const previous = old.get(patch.label);
-                if (previous) {
-                    await patch.updateFromOld(previous);
-                }
-                if (this.highlightPaths) {
-                    await patch.fetchDetails();
-                }
-            }),
-        );
+        // Rows that are expanded are published with their files; the files of other rows are read when they are needed
+        const shown = new Map(this.patches.map((patch) => [patch.rowId, patch]));
+        await Promise.all(patches.filter((patch) => this.highlightPaths || shown.get(patch.rowId)?.isExpanded).map((patch) => patch.fetchDetails()));
         const baseSha = base || gitHead;
         const historySize = this.historySize;
         const [history, stgHead] = await Promise.all([
@@ -713,10 +723,12 @@ class StGitDoc {
             async (reader) => {
                 const index = new Index(reader);
                 const workTree = new WorkTree(reader, this.unknownFilesVisible);
-                await Promise.all([index.updateFromOld(this.index).then(() => index.fetchDetails()), workTree.updateFromOld(this.workTree).then(() => workTree.fetchDetails())]);
+                await Promise.all([index.fetchDetails(), workTree.fetchDetails()]);
                 return { index, workTree };
             },
             (state) => {
+                state.index.inherit(this.index, this.notifyDirty);
+                state.workTree.inherit(this.workTree, this.notifyDirty);
                 this.index = state.index;
                 this.workTree = state.workTree;
                 this.notifyDirty();
@@ -1272,7 +1284,7 @@ class StGitDoc {
         if (delta) {
             // Check if the delta is a submodule - if so, navigate into it
             if (delta.isSubmodule) {
-                await this.navigateToSubmodule(delta.path);
+                await this.runMutation(() => this.navigateToSubmodule(delta.path));
                 return;
             }
             const uri = this.repo.getPathUri(delta.path);
@@ -1487,7 +1499,7 @@ class StGitMode {
         const cmd = (cmd: string, func: () => void | Promise<unknown>) => {
             return commands.registerCommand(`stgit.${cmd}`, () => {
                 const doc = this.stgit;
-                return doc ? doc.runMutation(func) : func();
+                return doc ? doc.runCommand(cmd, func) : func();
             });
         };
         if (context.extensionMode === vscode.ExtensionMode.Development) {
@@ -1676,7 +1688,7 @@ class StGitMode {
         } else if (message.type === "submit" && typeof message.body === "string") {
             await doc.runMutation(() => doc.submitComment(message.body as string));
         } else if (message.type === "cancel") {
-            await doc.runMutation(() => doc.cancel());
+            await doc.runCommand("cancel", () => doc.cancel());
         } else if (
             message.type === "command" &&
             typeof message.command === "string" &&
