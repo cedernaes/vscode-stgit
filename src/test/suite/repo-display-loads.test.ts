@@ -535,4 +535,24 @@ suite("Repository display loads", () => {
         assert.strictEqual(readsAfterDispose, 0);
         assert.strictEqual(shown.length, 0);
     });
+
+    test("reports no loading change when it is disposed during a read", async () => {
+        const series = deferred<string>();
+        const loading: boolean[] = [];
+        const loads = new RepoDisplayLoads(
+            { topLevelDir: "/repo" },
+            { run: async () => "", runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }) },
+            (_kind, error) => assert.fail(String(error)),
+            (busy) => loading.push(busy),
+        );
+        const pending = loads.loadSeries(
+            () => series.promise,
+            () => assert.fail("published after disposal"),
+        );
+        assert.deepStrictEqual(loading, [true]);
+        loads.dispose();
+        series.resolve("late series");
+        await pending;
+        assert.deepStrictEqual(loading, [true]);
+    });
 });

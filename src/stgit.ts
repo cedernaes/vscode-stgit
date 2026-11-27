@@ -1660,10 +1660,12 @@ class StGitMode {
                 }
             });
             panel.onDidDispose(() => {
-                if (this.stgit?.panel === panel) {
-                    this.repositoryFollower.cancel();
-                    this.stgit.dispose();
+                const doc = this.stgit;
+                if (doc?.panel === panel) {
+                    // Forgotten first, so that nothing during the teardown can leave a closed panel behind as the current one
                     this.stgit = null;
+                    this.repositoryFollower.cancel();
+                    doc.dispose();
                 }
             });
             this.setWebviewHtml(panel);

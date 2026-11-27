@@ -132,7 +132,7 @@ export class RepoDisplayLoads {
             this.changesLoading = loading;
         }
         const isLoading = this.seriesLoading || this.changesLoading;
-        if (wasLoading !== isLoading) {
+        if (wasLoading !== isLoading && !this.disposed) {
             this.onLoadingChange(isLoading);
         }
     }
