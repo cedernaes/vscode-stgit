@@ -22,6 +22,8 @@ export interface StGitViewState {
     selectionVersion: number;
     loading: boolean;
     editing: { kind: "create" | "edit"; body: string } | null;
+    // Number of files per row id; kept apart from the rows so that a new count does not redraw a row
+    fileCounts: Record<string, number>;
 }
 
 export interface StGitNavigation {
@@ -108,7 +110,8 @@ export function reconcileStGitViewState(previous: StGitViewState | null, incomin
     );
     const selected = reuseUnchanged(previous.selected, incoming.selected);
     const editing = previous.editing && incoming.editing ? reuseUnchanged(previous.editing, incoming.editing) : incoming.editing;
-    return reuseUnchanged(previous, { ...incoming, rows, selected, editing });
+    const fileCounts = reuseUnchanged(previous.fileCounts, incoming.fileCounts);
+    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, fileCounts });
 }
 
 export function stgitWebviewHtml(webview: vscode.Webview, assets: { script: vscode.Uri; style: vscode.Uri }): string {

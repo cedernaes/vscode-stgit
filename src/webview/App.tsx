@@ -1,5 +1,5 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
 import type { StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
 
@@ -21,6 +21,9 @@ declare function acquireVsCodeApi(): {
 const api = acquireVsCodeApi();
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: string) => api.postMessage({ type: "command", command });
+const noFileCounts: StGitViewState["fileCounts"] = {};
+// The counts reach their cells through a context, so that new counts redraw those cells and nothing else
+const FileCounts = createContext(noFileCounts);
 
 function matchesSelection(row: HTMLTableRowElement, selection: Selection): boolean {
     return row.dataset.patchId === selection.patchId && row.dataset.path === selection.path;
@@ -234,7 +237,9 @@ export function App() {
                 notice={state?.notice ?? ""}
                 noticeCommand={state?.noticeCommand ?? ""}
             />
-            <PatchTable rows={state?.rows} selected={selected} choose={choose} />
+            <FileCounts.Provider value={state?.fileCounts ?? noFileCounts}>
+                <PatchTable rows={state?.rows} selected={selected} choose={choose} />
+            </FileCounts.Provider>
             {state?.editing && <Composer kind={state.editing.kind} draft={draft} setDraft={setDraft} messageRef={messageRef} />}
         </>
     );
@@ -354,9 +359,12 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&
         previous.empty === next.empty &&
-        previous.highlighted === next.highlighted &&
-        previous.files.length === next.files.length
+        previous.highlighted === next.highlighted
     );
+}
+
+function FileCount({ patchId }: { patchId: string }) {
+    return <td>{useContext(FileCounts)[patchId] || ""}</td>;
 }
 
 const PatchSection = memo(function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
@@ -434,7 +442,7 @@ const PatchRow = memo(
                     {patch.description}
                     {patch.empty ? " (empty)" : ""}
                 </td>
-                <td>{patch.files.length || ""}</td>
+                <FileCount patchId={patch.id} />
             </tr>
         );
     },

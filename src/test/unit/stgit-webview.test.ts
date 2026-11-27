@@ -30,6 +30,7 @@ suite("StGit view snapshots", () => {
             selectionVersion: 0,
             loading: false,
             editing: { kind: "create", body: "Draft" },
+            fileCounts: {},
             rows: ["patch-a", "patch-b"].map((name) => ({
                 id: `+:${name}`,
                 kind: "+",
@@ -121,6 +122,17 @@ suite("StGit view snapshots", () => {
         assert.strictEqual(next.selected, incoming.selected);
         assert.strictEqual(next.editing, incoming.editing);
         assert.strictEqual(reconcileStGitViewState(next, { ...incoming, editing: null }).editing, null);
+    });
+
+    test("file counts that arrive later replace only the counts", () => {
+        const previous = { ...snapshot(), fileCounts: { "+:patch-a": 2 } };
+        assert.strictEqual(reconcileStGitViewState(previous, { ...snapshot(), fileCounts: { "+:patch-a": 2 } }), previous);
+        const incoming = { ...snapshot(), fileCounts: { "+:patch-a": 2, "+:patch-b": 5 } };
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.fileCounts, incoming.fileCounts);
+        assert.strictEqual(next.rows, previous.rows);
+        assert.strictEqual(next.selected, previous.selected);
+        assert.strictEqual(next.editing, previous.editing);
     });
 
     test("selection follows surviving row keys, not position or patch kind", () => {
@@ -238,6 +250,7 @@ suite("StGit webview", () => {
                 selectionVersion: 0,
                 loading: true,
                 editing: null,
+                fileCounts: {},
                 rows: [
                     {
                         id: "+:patch",
@@ -377,6 +390,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: true,
             editing: null,
+            fileCounts: {},
             rows: [
                 {
                     id: "P:patch-a",
@@ -518,6 +532,7 @@ suite("StGit webview", () => {
             selectionVersion: 7,
             loading: false,
             editing: null,
+            fileCounts: {},
             rows: ["patch-a", "patch-b", "patch-c"].map((name, index) => ({
                 id: `P:${name}`,
                 kind: "+",
@@ -680,6 +695,7 @@ suite("StGit webview", () => {
                 selectionVersion: 0,
                 loading: false,
                 editing: null,
+                fileCounts: {},
                 rows: ["patch-a", "patch-b"].map((name) => ({
                     id: `+:${name}`,
                     kind: "+",
@@ -796,6 +812,18 @@ suite("StGit webview", () => {
                 assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'), patchFile);
                 assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
             }
+
+            // File counts arrive after the rows and are shown without rendering any row or page region again.
+            const fileCount = (patchId: string) => dom.window.document.querySelector(`tr[data-patch-id="${patchId}"]:not(.file)`)!.lastElementChild!.textContent;
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            state.fileCounts = { "P:stable-patch": 3, "+:patch-a": 1 };
+            render();
+            await until(() => fileCount("P:stable-patch") === "3");
+            assert.strictEqual(fileCount("+:patch-a"), "1");
+            assert.strictEqual(fileCount("+:patch-b"), "");
+            assert.deepStrictEqual(renderedRows, []);
+            assert.deepStrictEqual(renderedRegions, []);
         } finally {
             dom.window.close();
         }
@@ -871,6 +899,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: false,
             editing: null,
+            fileCounts: { "P:patch-a": 4, "P:patch-b": 2 },
             rows: [
                 { ...row, id: "P:patch-a", description: "Patch A", expanded: false, marked: true },
                 { ...row, id: "P:patch-b", description: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
@@ -962,6 +991,7 @@ suite("StGit webview", () => {
                 selectionVersion: 0,
                 loading: false,
                 editing: null,
+                fileCounts: {},
                 rows: [
                     {
                         id: "W:",

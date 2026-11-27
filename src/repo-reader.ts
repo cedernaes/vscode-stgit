@@ -25,6 +25,10 @@ export class RepoReader {
         return this.commands.runCommand(command, args, { ...opts, env: { GIT_OPTIONAL_LOCKS: "0", ...opts?.env }, cwd: this.cwd });
     }
 
+    cachedCommitFiles(sha: string): string | undefined {
+        return this.commitFiles.get(sha);
+    }
+
     readCommitFiles(sha: string): Promise<string> {
         const cached = this.commitFiles.get(sha);
         if (cached !== undefined) {
@@ -106,6 +110,7 @@ export class RepoDisplayLoads {
     private prefetchQueue: string[] = [];
     private prefetchTimer: NodeJS.Immediate | undefined;
     private prefetchRunning = 0;
+    private prefetched: (() => void) | undefined;
 
     constructor(
         repo: { topLevelDir: string },
@@ -157,7 +162,8 @@ export class RepoDisplayLoads {
         this.reader = new RepoReader(repo, this.commands);
     }
 
-    loadSeries<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void, prefetch?: (value: T) => string[]) {
+    // `prefetched` is called once when every commit selected by `prefetch` has been read, unless the batch is cancelled first
+    loadSeries<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void, prefetch?: (value: T) => string[], prefetched?: () => void) {
         if (this.paused || this.disposed) {
             return Promise.resolve();
         }
@@ -169,6 +175,7 @@ export class RepoDisplayLoads {
                 publish(value);
                 if (prefetch && reader === this.reader && !this.paused && !this.disposed) {
                     this.prefetchQueue = [...new Set(prefetch(value))].slice(0, COMMIT_FILE_CACHE_LIMIT);
+                    this.prefetched = prefetched;
                     this.prefetchTimer = setImmediate(() => {
                         this.prefetchTimer = undefined;
                         this.drainPrefetch();
@@ -181,6 +188,7 @@ export class RepoDisplayLoads {
 
     private cancelPrefetch() {
         this.prefetchQueue = [];
+        this.prefetched = undefined;
         if (this.prefetchTimer) {
             clearImmediate(this.prefetchTimer);
             this.prefetchTimer = undefined;
@@ -202,6 +210,11 @@ export class RepoDisplayLoads {
                     this.prefetchRunning--;
                     this.drainPrefetch();
                 });
+        }
+        if (!this.prefetchRunning) {
+            const prefetched = this.prefetched;
+            this.prefetched = undefined;
+            prefetched?.();
         }
     }
 

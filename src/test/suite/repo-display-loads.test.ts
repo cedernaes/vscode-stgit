@@ -212,6 +212,45 @@ suite("Repository display loads", () => {
         loads.dispose();
     });
 
+    test("reports once when a prefetch batch has been read, but not when the batch was cancelled", async () => {
+        const shas = ["a", "b", "c"].map((letter) => letter.repeat(40));
+        const pending = new Map(shas.map((sha) => [sha, deferred<string>()]));
+        const events: string[] = [];
+        const loads = new RepoDisplayLoads(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => ({ stdout: await pending.get(args[args.length - 1])!.promise, stderr: "", ecode: 0 }),
+            },
+            (_kind, error) => assert.fail(String(error)),
+        );
+        const load = (label: string) =>
+            loads.loadSeries(
+                async () => shas,
+                () => events.push(`${label} published`),
+                (value) => value,
+                () => events.push(`${label} prefetched`),
+            );
+        const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+        await load("first");
+        await tick();
+        pending.get(shas[0])!.resolve("files-a");
+        await tick();
+        await load("second");
+        await tick();
+        assert.deepStrictEqual(events, ["first published", "second published"]);
+        pending.get(shas[1])!.resolve("files-b");
+        pending.get(shas[2])!.resolve("files-c");
+        await tick();
+        assert.deepStrictEqual(events, ["first published", "second published", "second prefetched"]);
+
+        await load("cached");
+        await tick();
+        assert.deepStrictEqual(events.slice(3), ["cached published", "cached prefetched"]);
+        loads.dispose();
+    });
+
     test("reports only current series and change reads as loading", async () => {
         const oldSeries = deferred<string>();
         const currentSeries = deferred<string>();

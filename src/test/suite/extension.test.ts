@@ -228,6 +228,34 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(redrawn, 1);
     });
 
+    test("A row takes the files of a commit that was read before from the cache, without waiting", async () => {
+        const reads: string[] = [];
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => {
+                    reads.push(args[args.length - 1]);
+                    return { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const sha = "a".repeat(40);
+        const unread = StGitPatch.fromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        assert.strictEqual(unread.useCachedFiles(), false);
+        assert.strictEqual(unread.deltas.length, 0);
+
+        await reader.readCommitFiles(sha);
+        const reloaded = StGitPatch.fromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        assert.strictEqual(reloaded.useCachedFiles(), true);
+        assert.strictEqual(reloaded.deltas[0].path, "file.txt");
+        assert.strictEqual(reloaded.useCachedFiles(), false);
+        await reloaded.fetchDetails();
+        assert.strictEqual(new History(reader, sha, "Committed patch").useCachedFiles(), true);
+        assert.strictEqual(new WorkTree(reader, false).useCachedFiles(), false);
+        assert.deepStrictEqual(reads, [sha]);
+    });
+
     test("Shows the work-tree expansion state in its header", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },

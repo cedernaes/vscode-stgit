@@ -191,6 +191,17 @@ abstract class Patch {
             void this.fetchDetails().then(redraw, () => undefined);
         }
     }
+
+    // Takes the commit's files from the cache if they were read before, e.g. by the prefetch; tells whether it did
+    useCachedFiles(): boolean {
+        const files = this.detailsFetcher || !this.sha ? undefined : this.reader.cachedCommitFiles(this.sha);
+        if (files === undefined) {
+            return false;
+        }
+        this.deltas = Delta.fromDiff(files);
+        this.detailsFetcher = Promise.resolve();
+        return true;
+    }
     getLines(): string[] {
         const m = this.marked ? "*" : " ";
         const empty = this.empty ? "(empty) " : "";
@@ -572,7 +583,8 @@ class StGitDoc {
                 marked: patch.marked,
                 empty: patch.empty,
                 highlighted: this.applied.includes(patch) && patch.deltas.some((delta) => this.highlightPaths?.has(delta.path)),
-                files: patch.deltas.map((delta) => ({
+                // A collapsed row only shows how many files it has
+                files: (patch.isExpanded ? patch.deltas : []).map((delta) => ({
                     path: delta.path,
                     name: `${delta.path}${delta.destPath ? ` → ${delta.destPath}` : ""}${delta.isSubmodule ? " [submodule]" : ""}`,
                     status: delta.statusLabel,
@@ -580,6 +592,7 @@ class StGitDoc {
                     highlighted: this.highlightPaths?.has(delta.path) ?? false,
                 })),
             })),
+            fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
         };
     }
     private updateConfiguration(opt: { reload: boolean }) {
@@ -654,6 +667,7 @@ class StGitDoc {
                 }
                 const shown = new Map(this.patches.map((patch) => [patch.rowId, patch]));
                 for (const patch of [...state.patches, ...state.history]) {
+                    patch.useCachedFiles();
                     const old = shown.get(patch.rowId);
                     if (old && old !== patch) {
                         patch.inherit(old, this.notifyDirty);
@@ -668,6 +682,12 @@ class StGitDoc {
                 this.notifyDirty();
             },
             (state) => [...state.patches, ...state.history.slice().reverse()].flatMap((patch) => (patch.commitSha ? [patch.commitSha] : [])),
+            () => {
+                // The file counts of the commits that had to be read appear together, in a single redraw
+                if (this.patches.filter((patch) => patch.useCachedFiles()).length) {
+                    this.notifyDirty();
+                }
+            },
         );
         this.reloadIndexAndWorkTree();
     }
