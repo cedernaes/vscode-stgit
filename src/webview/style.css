@@ -249,7 +249,10 @@ tr.selected .mark {
 textarea {
     box-sizing: border-box;
     width: 100%;
+    /* Scale with the pane, but keep the label and buttons on screen */
+    height: 40vh;
     min-height: 125px;
+    max-height: calc(100vh - 110px);
     resize: vertical;
     font: inherit;
     color: var(--vscode-input-foreground);
