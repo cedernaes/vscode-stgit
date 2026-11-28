@@ -199,8 +199,8 @@ tr.highlighted:not(.selected) {
 .file td:last-child {
     font-weight: 600;
 }
-/* Placed before the path so that it lines up from row to row and long paths never cut it off */
-.file .tag {
+/* Placed before the text so that it lines up from row to row and long text never cuts it off */
+.entry .tag {
     display: inline-block;
     margin-right: 6px;
     padding: 0 4px;
@@ -209,6 +209,15 @@ tr.highlighted:not(.selected) {
     font-size: 0.85em;
     line-height: 13px;
     color: var(--vscode-terminal-ansiCyan, var(--vscode-charts-blue));
+}
+/* A patch or commit with an empty commit message */
+.entry .tag.no-message {
+    font-style: italic;
+    color: var(--vscode-editorWarning-foreground, var(--vscode-terminal-ansiYellow));
+}
+/* A patch without changes */
+.entry .tag.empty {
+    color: var(--vscode-descriptionForeground);
 }
 .file[data-kind="U"] .symbol,
 .file[data-kind="U"] td:last-child {

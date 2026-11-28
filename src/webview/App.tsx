@@ -325,7 +325,8 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&
         previous.empty === next.empty &&
-        previous.highlighted === next.highlighted
+        previous.highlighted === next.highlighted &&
+        previous.noMessage === next.noMessage
     );
 }
 
@@ -363,7 +364,7 @@ const PatchRow = memo(
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
                 tabIndex={isSelected ? 0 : -1}
                 aria-selected={isSelected}
-                title={patch.description}
+                title={`${patch.noMessage ? "No commit message" : patch.description}${patch.empty ? " (empty patch)" : ""}`}
                 onClick={(event) => choose({ patchId: patch.id }, event.currentTarget)}
                 onDoubleClick={(event) => {
                     choose({ patchId: patch.id }, event.currentTarget);
@@ -391,7 +392,7 @@ const PatchRow = memo(
                     <button
                         className="expand"
                         title={patch.expanded ? "Collapse" : "Expand"}
-                        aria-label={`${patch.expanded ? "Collapse" : "Expand"} ${patch.description}`}
+                        aria-label={`${patch.expanded ? "Collapse" : "Expand"} ${patch.description || "patch without a commit message"}`}
                         aria-expanded={patch.expanded}
                         onClick={(event) => {
                             event.stopPropagation();
@@ -405,8 +406,9 @@ const PatchRow = memo(
                 </td>
                 <td className="symbol">{patch.symbol}</td>
                 <td className="name">
+                    {patch.empty && <span className="tag empty">empty</span>}
+                    {patch.noMessage && <span className="tag no-message">no message</span>}
                     {patch.description}
-                    {patch.empty ? " (empty)" : ""}
                 </td>
                 <FileCount patchId={patch.id} />
             </tr>

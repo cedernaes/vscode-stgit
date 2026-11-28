@@ -971,6 +971,56 @@ suite("StGit webview", () => {
         }
     });
 
+    test("marks patches without a commit message or without changes", async () => {
+        const webview = await openWebview(undefined);
+        const row = { kind: "+", symbol: "+", expanded: false, marked: false, empty: false, highlighted: false, noMessage: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/messages",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:described" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:0123abc", kind: "H", symbol: "○", description: "", noMessage: true },
+                { ...row, id: "P:fix-typo", description: "", noMessage: true },
+                { ...row, id: "P:placeholder", description: "Not written yet", empty: true },
+                { ...row, id: "P:blank", description: "", noMessage: true, empty: true },
+                { ...row, id: "P:described", description: "Described patch" },
+            ],
+        };
+        const entry = (id: string) => webview.document.querySelector<HTMLTableRowElement>(`tr[data-patch-id="${id}"]`)!;
+        const tags = (id: string) => [...entry(id).querySelectorAll(".name .tag")].map((tag) => `${tag.className}: ${tag.textContent}`);
+        const text = (id: string) => entry(id).querySelector(".name")!.textContent;
+        try {
+            webview.render(state);
+            await until(() => webview.document.querySelectorAll("tr[data-row]").length === 5);
+            // Only the tag, without the patch name
+            assert.deepStrictEqual(tags("P:fix-typo"), ["tag no-message: no message"]);
+            assert.strictEqual(text("P:fix-typo"), "no message");
+            assert.strictEqual(entry("P:fix-typo").title, "No commit message");
+            assert.deepStrictEqual(tags("H:0123abc"), ["tag no-message: no message"]);
+            assert.deepStrictEqual(tags("P:placeholder"), ["tag empty: empty"]);
+            assert.strictEqual(text("P:placeholder"), "emptyNot written yet");
+            assert.strictEqual(entry("P:placeholder").title, "Not written yet (empty patch)");
+            assert.deepStrictEqual(tags("P:blank"), ["tag empty: empty", "tag no-message: no message"]);
+            assert.strictEqual(entry("P:blank").title, "No commit message (empty patch)");
+            assert.deepStrictEqual(tags("P:described"), []);
+            assert.strictEqual(entry("P:described").title, "Described patch");
+
+            // Giving the patch a message and changes redraws its row
+            state.rows[3] = { ...state.rows[3], description: "Fix a typo", noMessage: false, empty: false };
+            webview.render(state);
+            await until(() => text("P:blank") === "Fix a typo");
+            assert.deepStrictEqual(tags("P:blank"), []);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("PageDown and PageUp move the cursor by a page and scroll the page along with it", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, view, messages } = webview;

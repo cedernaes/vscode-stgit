@@ -84,6 +84,10 @@ suite("Extension Test Suite", () => {
         const subject = "Fix #123 and #456";
         const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} fix-bug # ${subject}`, `${subject}\n`, reader);
         assert.strictEqual(patch.description, subject);
+        // As `stg series --description` lists a patch with an empty commit message, which the pane marks
+        const unnamed = StGitPatch.fromSeries(`*+ ${"a".repeat(40)} renamed         #`, "", reader);
+        assert.strictEqual(unnamed.description, "");
+        assert.strictEqual(unnamed.label, "renamed");
     });
 
     test("Keeps patch row identity stable across applied, popped and refreshed series entries", () => {

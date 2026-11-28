@@ -582,6 +582,7 @@ class StGitDoc {
                 kind: patch.kind,
                 symbol: patch.statusSymbol || (patch.kind === "I" ? "◫" : patch.kind === "W" ? "◇" : "○"),
                 description: patch.description,
+                noMessage: patch.kind !== "I" && patch.kind !== "W" && !patch.description,
                 expanded: patch.isExpanded,
                 marked: patch.marked,
                 empty: patch.empty,

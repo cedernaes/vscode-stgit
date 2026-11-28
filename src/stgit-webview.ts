@@ -10,6 +10,8 @@ export interface StGitViewRow {
     empty: boolean;
     highlighted: boolean;
     files: { path: string; name: string; status: string; kind: string; highlighted: boolean; submodule?: boolean }[];
+    // The commit message, and so the description, is empty
+    noMessage?: boolean;
 }
 
 export interface StGitViewState {
