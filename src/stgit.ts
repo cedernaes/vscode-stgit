@@ -7,9 +7,12 @@ import { formatUpstream } from "./branch-label";
 import { confirmCommentDiscard } from "./comment-discard";
 import { getStGitConfig } from "./config";
 import { openAndShowDiffDocument, refreshDiff } from "./diff-provider";
+import { EditorLayout, addColumnOnRight } from "./editor-layout";
 import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
 import { uncommitFiles } from "./git";
+import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./message-editor";
 import { MutationGate } from "./mutation-gate";
+import { templateMessage, templateMessageLine } from "./patch-template";
 import { RepositoryInfo } from "./repo";
 import { RepoDisplayLoads, RepoReader } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
@@ -477,12 +480,10 @@ class StGitDoc {
     // start of history
     private baseSha: string | null = null;
 
-    private editing: { kind: "create" | "edit"; body: string } | null = null;
-    private editingInitialBody = "";
-    private editPatch: Patch | null = null;
+    private editing: { kind: "create" | "edit"; initialBody: string; patch: Patch | null; editor: MessageEditor } | null = null;
 
     private get mainViewColumn(): vscode.ViewColumn {
-        return this.panel.viewColumn ?? vscode.ViewColumn.One;
+        return paneViewColumn(this.panel) ?? vscode.ViewColumn.One;
     }
 
     constructor(
@@ -527,6 +528,8 @@ class StGitDoc {
         this.displayLoads.dispose();
         this.monitor.dispose();
         this.configListener.dispose();
+        void this.editing?.editor.close();
+        this.editing = null;
         void commands.executeCommand("setContext", "stgitEditing", false);
     }
 
@@ -573,7 +576,7 @@ class StGitDoc {
             selected: this.selectedRow,
             selectionVersion: this.selectionVersion,
             loading: this.running || this.loading,
-            editing: this.editing,
+            editing: this.editing && { kind: this.editing.kind },
             rows: this.patches.map((patch) => ({
                 id: patch.rowId,
                 kind: patch.kind,
@@ -865,24 +868,48 @@ class StGitDoc {
         if (this.editing && !(await this.confirmDiscardComment())) {
             return;
         }
-        this.editing = { kind, body };
-        this.editingInitialBody = body;
-        this.editPatch = editPatch;
+        await this.editing?.editor.close();
+        const onClose = (saved: string) => void this.runMutation(() => this.messageEditorClosed(editor, saved));
+        const editor = new MessageEditor(body, this.panel, onClose, templateMessageLine(body));
+        this.editing = { kind, initialBody: body, patch: editPatch, editor };
         void commands.executeCommand("setContext", "stgitEditing", true);
         this.notifyDirty();
+        await editor.open();
+    }
+    async showCommitMessage() {
+        await this.editing?.editor.open();
+    }
+    // Closing the message editor works like closing the editor of `stg new`: a message that was saved commits, anything else cancels
+    private async messageEditorClosed(editor: MessageEditor, saved: string) {
+        const editing = this.editing;
+        if (editing?.editor !== editor) {
+            return;
+        }
+        const normalize = (text: string) => text.replace(/\r\n/g, "\n");
+        if (normalize(saved) !== normalize(editing.initialBody)) {
+            await this.submitComment(saved);
+        } else {
+            await this.closeCommentEditor();
+        }
     }
 
+    // The message is written in the template that `stg new` and `stg edit` open in an editor, with the patch name,
+    // author and date above it, which can be changed too, and help below it
     async createPatch() {
-        await this.openCommentEditor("", "create");
+        const template = await runAndReportErrors("stg", ["new", "--save-template", "-"], { trim: false });
+        if (template.ecode === 0) {
+            await this.openCommentEditor(template.stdout, "create");
+        }
     }
     async editCommitMessage() {
         const p = this.curPatch;
         if (!p || !["+", "-"].includes(p.kind)) {
             return;
         }
-        const sha = (await p.getSha()) ?? "error retrieving commit message>";
-        const msg = await run("git", ["show", "-s", sha, "--format=%B"]);
-        await this.openCommentEditor(msg, "edit", p);
+        const template = await runAndReportErrors("stg", ["edit", "--save-template", "-", "--", p.label], { trim: false });
+        if (template.ecode === 0) {
+            await this.openCommentEditor(template.stdout, "edit", p);
+        }
     }
     async copyCommitSha() {
         const sha = await this.curPatch?.getSha();
@@ -892,50 +919,48 @@ class StGitDoc {
         await vscode.env.clipboard.writeText(sha);
         showStatusMessage(`Copied commit SHA ${sha}`);
     }
-    setDraft(body: string) {
-        if (this.editing) {
-            this.editing.body = body;
-        }
-    }
-    get draft(): string {
-        return this.editing?.body ?? "";
-    }
-    async submitComment(body: string) {
-        if (!this.editing) {
+    // Takes the message from the message editor unless given one. The editor always closes: should StGit fail, the
+    // error offers to bring the message back.
+    async submitComment(body?: string) {
+        const editing = this.editing;
+        if (!editing) {
             return;
         }
-        this.setDraft(body);
-        if (this.editing.kind === "create") {
-            await this.commentCreatePatch();
+        const msg = body ?? editing.editor.text;
+        await this.closeCommentEditor();
+        if (editing.kind === "create" && !templateMessage(msg)) {
+            // As in the editor of `stg new`. Given the message with --file, StGit would make a patch without one.
+            showStatusMessage("Empty commit message: no patch created");
+            return;
+        }
+        const args = editing.kind === "create" ? ["new", "--file", "-"] : ["edit", "--file", "-", "--", editing.patch?.label ?? ""];
+        const result = await runCommand("stg", args, { stdin: msg });
+        if (result.ecode !== 0) {
+            log(result.stderr);
+            const action = editing.kind === "create" ? "create the patch" : `update ${editing.patch?.label}`;
+            const error = result.stderr.split("\n")[0] || `exit code ${result.ecode}`;
+            // Not awaited: the notification may stay open long after this mutation should have finished
+            void window.showErrorMessage(`StGit could not ${action}: ${error}`, "Edit Message Again").then((choice) => {
+                if (choice) {
+                    void this.runCommand("createPatch", () => this.openCommentEditor(msg, editing.kind, editing.patch));
+                }
+            });
+            this.reload();
+        } else if (editing.kind === "create") {
+            // Takes the staged changes, or else all changes in the work tree, into the new patch
+            await this.refresh();
         } else {
-            await this.completePatchEdit();
+            this.reload();
         }
     }
     async commentCreatePatch() {
         if (this.editing?.kind === "create") {
-            const msg = this.editing.body;
-            if (msg) {
-                const result = await runAndReportErrors("stg", ["new", "-m", msg]);
-                if (result.ecode !== 0) {
-                    return;
-                }
-                await this.closeCommentEditor();
-                await this.refresh();
-            }
+            await this.submitComment();
         }
     }
     async completePatchEdit() {
         if (this.editing?.kind === "edit") {
-            const msg = this.editing.body;
-            const editPatch = this.editPatch;
-            if (msg && editPatch) {
-                const result = await runAndReportErrors("stg", ["edit", "-m", msg, "--", editPatch.label]);
-                if (result.ecode !== 0) {
-                    return;
-                }
-                await this.closeCommentEditor();
-                this.reload();
-            }
+            await this.submitComment();
         }
     }
     focusWindow() {
@@ -957,24 +982,24 @@ class StGitDoc {
         }
     }
     private async closeCommentEditor() {
+        const editor = this.editing?.editor;
         this.editing = null;
-        this.editingInitialBody = "";
-        this.editPatch = null;
         void commands.executeCommand("setContext", "stgitEditing", false);
         this.notifyDirty();
+        await editor?.close();
         await this.closeAllDiffEditors();
         this.focusWindow();
     }
     private confirmDiscardComment(): Promise<boolean> {
         const normalize = (text: string) => text.replace(/\r\n/g, "\n");
-        const hasChanges = !!this.editing && normalize(this.editing.body) !== normalize(this.editingInitialBody);
+        const hasChanges = !!this.editing && normalize(this.editing.editor.text) !== normalize(this.editing.initialBody);
         return confirmCommentDiscard(hasChanges, async () => {
             const choice = await window.showWarningMessage("Close the commit message editor? Unsaved changes may be lost.", { modal: true }, "Discard and Close");
             return choice === "Discard and Close";
         });
     }
     async cancel() {
-        if (this.editing?.kind === "create" && !this.editing.body) {
+        if (this.editing?.kind === "create" && !this.editing.editor.text) {
             await this.closeCommentEditor();
             return;
         }
@@ -984,7 +1009,7 @@ class StGitDoc {
         await this.closeCommentEditor();
     }
     async cancelEmptyComment() {
-        if (this.editing?.kind === "create" && !this.editing.body) {
+        if (this.editing?.kind === "create" && !this.editing.editor.text) {
             await this.closeCommentEditor();
         } else {
             await this.cancel();
@@ -1049,7 +1074,7 @@ class StGitDoc {
             const srcUri = vscode.Uri.parse(`${s}#${delta.srcSha}`);
             let dstUri = vscode.Uri.parse(`${s}#${delta.destSha}`);
             const opts: vscode.TextDocumentShowOptions = {
-                viewColumn: this.alternateViewColumn,
+                viewColumn: await this.diffViewColumn(),
                 //preserveFocus: true,
                 preview: true,
             };
@@ -1117,7 +1142,7 @@ class StGitDoc {
                 refreshDiff(uri);
             }
             await openAndShowDiffDocument(uri, {
-                viewColumn: this.alternateViewColumn,
+                viewColumn: await this.diffViewColumn(),
                 preserveFocus: opts.preserveFocus,
             });
         }
@@ -1315,7 +1340,7 @@ class StGitDoc {
             const doc = await workspace.openTextDocument(uri);
             if (doc) {
                 await window.showTextDocument(doc, {
-                    viewColumn: this.alternateViewColumn,
+                    viewColumn: await this.diffViewColumn(),
                 });
             }
         } else if (patch) {
@@ -1489,9 +1514,17 @@ class StGitDoc {
     private get curChange(): Delta | null {
         return this.curPatch?.deltas.find((delta) => delta.path === this.selectedRow.path) ?? null;
     }
-    get alternateViewColumn() {
-        const col = this.mainViewColumn;
-        return col > 1 ? col - 1 : col + 1;
+    // Next to the StGit pane, but never the commit message editor's group under it
+    private async diffViewColumn(): Promise<vscode.ViewColumn> {
+        const pane = this.mainViewColumn;
+        const message = this.editing?.editor.viewColumn;
+        const column = (pane > 1 ? [pane - 1, pane + 1, pane + 2] : [pane + 1, pane + 2]).find((candidate) => candidate !== message) as vscode.ViewColumn;
+        if (message === pane + 1 && column === pane + 2 && window.tabGroups.all.length === 2) {
+            // VS Code would put the new group beside the message editor, under the pane: give it a column of its own instead
+            const layout = await commands.executeCommand<EditorLayout>("vscode.getEditorLayout");
+            await commands.executeCommand("vscode.setEditorLayout", addColumnOnRight(layout));
+        }
+        return column;
     }
 
     private get upstreamString(): string {
@@ -1544,6 +1577,7 @@ class StGitMode {
         }
         context.subscriptions.push(
             this /* self dispose */,
+            registerMessageFileSystem(),
             commands.registerCommand("stgit.open", () => this.openStgit()),
             cmd("refresh", () => this.stgit?.refresh()),
             cmd("repair", () => this.stgit?.repair()),
@@ -1573,8 +1607,9 @@ class StGitMode {
             cmd("movePatchesTo", () => this.stgit?.movePatchesTo()),
             cmd("commentCreatePatch", () => this.stgit?.commentCreatePatch()),
             cmd("completePatchEdit", () => this.stgit?.completePatchEdit()),
-            cmd("submitComment", () => this.stgit?.submitComment(this.stgit.draft)),
+            cmd("submitComment", () => this.stgit?.submitComment()),
             cmd("cancel", () => this.stgit?.cancel()),
+            cmd("discardCommitMessage", () => this.stgit?.cancel()),
             cmd("cancelEmptyComment", () => this.stgit?.cancelEmptyComment()),
             cmd("editCommitMessage", () => this.stgit?.editCommitMessage()),
             cmd("copyCommitSha", () => this.stgit?.copyCommitSha()),
@@ -1695,7 +1730,8 @@ class StGitMode {
             const focus = this.focusWhenReady;
             this.focusWhenReady = true;
             if (focus && panel.active) {
-                panel.reveal(panel.viewColumn, false);
+                // In the current column: the panel's viewColumn is out of date once groups before it come or go
+                panel.reveal(undefined, false);
             }
         } else if (
             message.type === "select" &&
@@ -1706,10 +1742,10 @@ class StGitMode {
             message.selectionVersion >= 0
         ) {
             doc.selectRow(message.patchId, message.path as string | undefined, message.selectionVersion);
-        } else if (message.type === "draft" && typeof message.body === "string") {
-            doc.setDraft(message.body);
-        } else if (message.type === "submit" && typeof message.body === "string") {
-            await doc.runMutation(() => doc.submitComment(message.body as string));
+        } else if (message.type === "submit") {
+            await doc.runMutation(() => doc.submitComment());
+        } else if (message.type === "showMessage") {
+            await doc.showCommitMessage();
         } else if (message.type === "cancel") {
             await doc.runCommand("cancel", () => doc.cancel());
         } else if (

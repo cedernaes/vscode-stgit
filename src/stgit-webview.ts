@@ -21,7 +21,8 @@ export interface StGitViewState {
     selected: { patchId: string; path?: string };
     selectionVersion: number;
     loading: boolean;
-    editing: { kind: "create" | "edit"; body: string } | null;
+    // The message itself is written in a text editor of its own
+    editing: { kind: "create" | "edit" } | null;
     // Number of files per row id; kept apart from the rows so that a new count does not redraw a row
     fileCounts: Record<string, number>;
 }
@@ -36,21 +37,17 @@ export interface StGitNavigation {
 export interface StGitWebviewState {
     cursor?: Pick<StGitViewState, "selected" | "selectionVersion">;
     scrollY?: number;
-    composer?: { selectionStart: number; selectionEnd: number; height: string };
 }
 
 // Saved state may come from another version of the webview, so each field is kept only if it has the expected shape
 export function parseStGitWebviewState(raw: unknown): StGitWebviewState {
-    const { cursor, scrollY, composer } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
+    const { cursor, scrollY } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
     const state: StGitWebviewState = {};
     if (typeof cursor?.selected?.patchId === "string" && ["string", "undefined"].includes(typeof cursor.selected.path) && Number.isSafeInteger(cursor.selectionVersion)) {
         state.cursor = cursor;
     }
     if (typeof scrollY === "number") {
         state.scrollY = scrollY;
-    }
-    if (Number.isSafeInteger(composer?.selectionStart) && Number.isSafeInteger(composer?.selectionEnd) && typeof composer.height === "string") {
-        state.composer = composer;
     }
     return state;
 }

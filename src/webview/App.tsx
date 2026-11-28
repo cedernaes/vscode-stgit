@@ -1,5 +1,5 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
-import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type Ref } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
 import type { StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
 
@@ -7,10 +7,7 @@ type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
 type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
 type ExtensionMessage =
-    | { type: "ready" | "cancel" }
-    | { type: "select"; patchId: string; path?: string; selectionVersion: number }
-    | { type: "command"; command: string }
-    | { type: "draft" | "submit"; body: string };
+    { type: "ready" | "cancel" | "submit" | "showMessage" } | { type: "select"; patchId: string; path?: string; selectionVersion: number } | { type: "command"; command: string };
 
 declare function acquireVsCodeApi(): {
     postMessage(message: ExtensionMessage): void;
@@ -38,11 +35,9 @@ export function App() {
     const [selected, setSelected] = useState<Selection>({ patchId: "I:" });
     const selectedRef = useRef(selected);
     const selectionVersion = useRef(0);
-    const [draft, setDraft] = useState("");
     const focusOrigin = useRef<Element | null>(null);
     // What the previous incarnation of this webview saved; null once it has been restored
     const restoring = useRef<StGitWebviewState | null>(savedState);
-    const messageRef = useRef<HTMLTextAreaElement>(null);
 
     const choose = useCallback<Choose>((selection, row) => {
         const previous = selectedRef.current;
@@ -62,21 +57,18 @@ export function App() {
         if (restoring.current) {
             return;
         }
-        const composer = messageRef.current;
         api.setState({
             cursor: { selected: selectedRef.current, selectionVersion: selectionVersion.current },
             scrollY: window.scrollY,
-            composer: composer ? { selectionStart: composer.selectionStart, selectionEnd: composer.selectionEnd, height: composer.style.height } : undefined,
         });
     }, []);
 
     useEffect(persist);
 
     useEffect(() => {
-        // Scrolling, caret movement and resizing the message editor do not rerender
-        const events = ["scroll", "keyup", "mouseup"];
-        events.forEach((type) => window.addEventListener(type, persist, { passive: true }));
-        return () => events.forEach((type) => window.removeEventListener(type, persist));
+        // Scrolling does not rerender
+        window.addEventListener("scroll", persist, { passive: true });
+        return () => window.removeEventListener("scroll", persist);
     }, [persist]);
 
     useEffect(() => {
@@ -134,9 +126,6 @@ export function App() {
             ) {
                 focusOrigin.current = document.activeElement;
             }
-            if (!previous?.editing && incoming.editing) {
-                setDraft(incoming.editing.body);
-            }
             if (!previous) {
                 selectionVersion.current = initial.selectionVersion;
                 selectedRef.current = incoming.selected;
@@ -153,10 +142,10 @@ export function App() {
 
     useEffect(() => {
         // When VS Code focuses the webview, give keyboard focus to the selection
-        // (or the message editor) unless something in the page already has it.
+        // unless something in the page already has it.
         const onFocus = () => {
             if (nothingFocused()) {
-                (messageRef.current ?? document.querySelector<HTMLElement>("tr[data-row].selected"))?.focus({ preventScroll: true });
+                document.querySelector<HTMLElement>("tr[data-row].selected")?.focus({ preventScroll: true });
             }
         };
         window.addEventListener("focus", onFocus);
@@ -165,13 +154,9 @@ export function App() {
 
     useLayoutEffect(() => {
         if (state && restoring.current) {
-            const { scrollY, composer } = restoring.current;
+            const { scrollY } = restoring.current;
             if (scrollY !== undefined) {
                 window.scrollTo(0, scrollY);
-            }
-            if (composer && messageRef.current) {
-                messageRef.current.style.height = composer.height;
-                messageRef.current.setSelectionRange(composer.selectionStart, composer.selectionEnd);
             }
             restoring.current = null;
         }
@@ -186,14 +171,14 @@ export function App() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
-            if (state?.editing) {
-                if (event.key === "Escape") {
-                    event.preventDefault();
-                    api.postMessage({ type: "cancel" });
-                } else if (event.ctrlKey && event.key === "Enter") {
-                    event.preventDefault();
-                    api.postMessage({ type: "submit", body: draft });
-                }
+            if (state?.editing && event.key === "Escape") {
+                event.preventDefault();
+                api.postMessage({ type: "cancel" });
+                return;
+            }
+            if (state?.editing && event.ctrlKey && event.key === "Enter") {
+                event.preventDefault();
+                api.postMessage({ type: "submit" });
                 return;
             }
             if (event.key === "Enter" && event.target instanceof HTMLTableRowElement && event.target.dataset.row) {
@@ -226,7 +211,7 @@ export function App() {
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, [state?.editing, draft, choose]);
+    }, [state?.editing, choose]);
 
     return (
         <>
@@ -240,7 +225,7 @@ export function App() {
             <FileCounts.Provider value={state?.fileCounts ?? noFileCounts}>
                 <PatchTable rows={state?.rows} selected={selected} choose={choose} />
             </FileCounts.Provider>
-            {state?.editing && <Composer kind={state.editing.kind} draft={draft} setDraft={setDraft} messageRef={messageRef} />}
+            {state?.editing && <Composer kind={state.editing.kind} />}
         </>
     );
 }
@@ -290,35 +275,16 @@ const ViewHeader = memo(function ViewHeader({
     );
 });
 
-const Composer = memo(function Composer({
-    kind,
-    draft,
-    setDraft,
-    messageRef,
-}: {
-    kind: "create" | "edit";
-    draft: string;
-    setDraft: (draft: string) => void;
-    messageRef: Ref<HTMLTextAreaElement>;
-}) {
+// The message is written in a text editor under the pane; this bar shows that one is open and finishes it
+const Composer = memo(function Composer({ kind }: { kind: "create" | "edit" }) {
     return (
         <div className="composer">
-            <label htmlFor="message">Commit message</label>
-            <textarea
-                id="message"
-                ref={messageRef}
-                autoFocus
-                spellCheck
-                placeholder="Subject (50 chars), blank line, then body (72 chars per line)"
-                value={draft}
-                onChange={(event) => {
-                    setDraft(event.target.value);
-                    api.postMessage({ type: "draft", body: event.target.value });
-                }}
-            />
+            <button className="hint" title="Show the commit message editor" onClick={() => api.postMessage({ type: "showMessage" })}>
+                {kind === "edit" ? "Editing the commit message below" : "Writing a commit message below"}
+            </button>
             <div className="actions">
                 <button onClick={() => api.postMessage({ type: "cancel" })}>Cancel</button>
-                <button className="primary" onClick={() => api.postMessage({ type: "submit", body: draft })}>
+                <button className="primary" title="Ctrl+Enter" onClick={() => api.postMessage({ type: "submit" })}>
                     {kind === "edit" ? "Update" : "Commit"}
                 </button>
             </div>

@@ -29,7 +29,7 @@ suite("StGit view snapshots", () => {
             selected: { patchId: "+:patch-a" },
             selectionVersion: 0,
             loading: false,
-            editing: { kind: "create", body: "Draft" },
+            editing: { kind: "create" },
             fileCounts: {},
             rows: ["patch-a", "patch-b"].map((name) => ({
                 id: `+:${name}`,
@@ -112,11 +112,11 @@ suite("StGit view snapshots", () => {
         assert.strictEqual(removed.rows[0], previous.rows[1]);
     });
 
-    test("selection and draft updates remain visible while rows are reused", () => {
+    test("selection and editing updates remain visible while rows are reused", () => {
         const previous = snapshot();
         const incoming = snapshot();
         incoming.selected = { patchId: "+:patch-b", path: "patch-b/first.ts" };
-        incoming.editing = { kind: "edit", body: "Updated draft" };
+        incoming.editing = { kind: "edit" };
         const next = reconcileStGitViewState(previous, incoming);
         assert.strictEqual(next.rows, previous.rows);
         assert.strictEqual(next.selected, incoming.selected);
@@ -174,18 +174,19 @@ suite("StGit view snapshots", () => {
         const saved: Required<StGitWebviewState> = {
             cursor: { selected: { patchId: "P:patch-a", path: "patch-a/first.ts" }, selectionVersion: 4 },
             scrollY: 140,
-            composer: { selectionStart: 3, selectionEnd: 7, height: "260px" },
         };
-        const { cursor, scrollY, composer } = saved;
+        const { cursor, scrollY } = saved;
         const onHeader = { selected: { patchId: "P:patch-a" }, selectionVersion: 4 };
         assert.deepStrictEqual(parseStGitWebviewState(JSON.parse(JSON.stringify(saved))), saved);
         assert.deepStrictEqual(parseStGitWebviewState({ cursor: onHeader }), { cursor: onHeader });
         assert.deepStrictEqual(parseStGitWebviewState(undefined), {});
         assert.deepStrictEqual(parseStGitWebviewState("scrollY"), {});
         assert.deepStrictEqual(parseStGitWebviewState({ scrollY: 60, filter: "from a newer version" }), { scrollY: 60 });
-        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: { patchId: 7 }, selectionVersion: 4 } }), { scrollY, composer });
-        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: cursor.selected } }), { scrollY, composer });
-        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140", composer: { selectionStart: 3, selectionEnd: 7 } }), { cursor });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: { patchId: 7 }, selectionVersion: 4 } }), { scrollY });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: cursor.selected } }), { scrollY });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140" }), { cursor });
+        // The commit message editor of older versions kept its caret and height here
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, composer: { selectionStart: 3, selectionEnd: 7, height: "260px" } }), saved);
     });
 });
 
@@ -211,7 +212,7 @@ suite("StGit webview", () => {
         assert.doesNotMatch(html, /<script>.*<\/script>/s);
     });
 
-    test("renders state safely and sends selection, commands and commit drafts", async () => {
+    test("renders state safely and sends selection, commands and commit message actions", async () => {
         const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
             url: "https://stgit.test/",
             runScripts: "outside-only",
@@ -337,24 +338,32 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="I:"] .expand')?.getAttribute("aria-expanded"), "false");
 
             state.loading = false;
-            state.editing = { kind: "create", body: "Initial" };
+            state.editing = { kind: "create" };
             render();
-            await until(() => dom.window.document.querySelector<HTMLTextAreaElement>("textarea")?.value === "Initial");
+            await until(() => !!dom.window.document.querySelector(".composer"));
             // The status slot stays in place when loading ends, so the layout does not shift.
             assert.strictEqual(status().textContent, "");
             assert.strictEqual(spinnerVisibility(), "hidden");
-            const editor = dom.window.document.querySelector<HTMLTextAreaElement>("textarea")!;
-            assert.match(dom.window.getComputedStyle(editor).fontFamily, /monospace/);
-            const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value")!.set!;
-            setter.call(editor, "Draft text");
-            editor.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-            await until(() => messages.some((message) => (message as { type: string; body?: string }).type === "draft" && (message as { body: string }).body === "Draft text"));
-            render();
-            assert.strictEqual(editor.value, "Draft text");
-            editor.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
-            assert.deepStrictEqual(messages.at(-1), { type: "submit", body: "Draft text" });
-            editor.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            // The message is written in a text editor of VS Code, so the pane only has the buttons that finish it
+            const composer = dom.window.document.querySelector(".composer")!;
+            assert.strictEqual(composer.querySelector("textarea, input, [contenteditable]"), null);
+            assert.match(dom.window.getComputedStyle(composer.querySelector("button")!).fontFamily, /monospace/);
+            const button = (label: string) => [...composer.querySelectorAll("button")].find((element) => element.textContent === label)!;
+            button("Writing a commit message below").click();
+            assert.deepStrictEqual(messages.at(-1), { type: "showMessage" });
+            button("Commit").click();
+            assert.deepStrictEqual(messages.at(-1), { type: "submit" });
+            button("Cancel").click();
             assert.deepStrictEqual(messages.at(-1), { type: "cancel" });
+            const row = dom.window.document.querySelector<HTMLTableRowElement>("tr[data-row].selected")!;
+            row.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+            assert.deepStrictEqual(messages.at(-1), { type: "submit" });
+            row.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            assert.deepStrictEqual(messages.at(-1), { type: "cancel" });
+            state.editing = { kind: "edit" };
+            render();
+            await until(() => !!button("Update"));
+            assert.ok(button("Editing the commit message below"));
         } finally {
             dom.window.close();
         }
@@ -587,21 +596,22 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.activeElement, toolbar);
             assert.strictEqual(focusCalls.length, 0);
 
-            state.editing = { kind: "create", body: "Keep this draft" };
+            state.editing = { kind: "create" };
             render();
-            await until(() => dom.window.document.activeElement?.tagName === "TEXTAREA");
-            const editor = dom.window.document.querySelector<HTMLTextAreaElement>("textarea")!;
+            await until(() => !!dom.window.document.querySelector(".composer"));
+            const commit = dom.window.document.querySelector<HTMLButtonElement>(".composer .primary")!;
+            commit.focus();
             focusCalls.length = 0;
             state.rows.shift();
             render();
             await until(() => selected()?.dataset.patchId === "P:patch-c");
-            assert.strictEqual(dom.window.document.activeElement, editor);
-            assert.strictEqual(editor.value, "Keep this draft");
+            assert.strictEqual(dom.window.document.activeElement, commit);
             assert.strictEqual(focusCalls.length, 0);
 
+            // Finishing the message from the pane hands the keyboard back to the cursor
             state.editing = null;
             render();
-            await until(() => !dom.window.document.querySelector("textarea"));
+            await until(() => !dom.window.document.querySelector(".composer"));
             assert.strictEqual(dom.window.document.activeElement, selected());
             assert.deepStrictEqual(focusCalls, [selected()]);
 
@@ -656,8 +666,11 @@ suite("StGit webview", () => {
             if (type === "tr" && props["data-patch-id"]) {
                 renderedRows.push(`${props["data-patch-id"]}:${props["data-path"] ?? ""}`);
             }
-            if (type === "header" || type === "thead" || type === "textarea" || type === "table") {
+            if (type === "header" || type === "thead" || type === "table") {
                 renderedRegions.push(type);
+            }
+            if (type === "div" && props.className === "composer") {
+                renderedRegions.push("composer");
             }
             return create(type, props, key);
         };
@@ -758,18 +771,14 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(renderedRegions, ["header"]);
             assert.strictEqual(dom.window.document.activeElement, unrelated);
 
-            state.editing = { kind: "create", body: "Initial draft" };
-            render();
-            await until(() => !!dom.window.document.querySelector("textarea"));
-            const editor = dom.window.document.querySelector<HTMLTextAreaElement>("textarea")!;
             renderedRows.length = 0;
             renderedRegions.length = 0;
-            const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value")!.set!;
-            setter.call(editor, "Updated draft");
-            editor.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-            await until(() => renderedRegions.includes("textarea"));
+            state.editing = { kind: "create" };
+            render();
+            await until(() => !!dom.window.document.querySelector(".composer"));
+            const composer = dom.window.document.querySelector(".composer");
             assert.deepStrictEqual(renderedRows, []);
-            assert.deepStrictEqual(renderedRegions, ["textarea"]);
+            assert.deepStrictEqual(renderedRegions, ["composer"]);
 
             renderedRows.length = 0;
             renderedRegions.length = 0;
@@ -778,9 +787,8 @@ suite("StGit webview", () => {
             await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 3);
             assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
             assert.deepStrictEqual(renderedRegions, ["table"]);
-            assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
-            assert.strictEqual(editor.value, "Updated draft");
-            assert.strictEqual(dom.window.document.activeElement, editor);
+            assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
+            assert.strictEqual(dom.window.document.activeElement, unrelated);
 
             renderedRows.length = 0;
             state.rows.reverse();
@@ -788,7 +796,7 @@ suite("StGit webview", () => {
             await until(() => dom.window.document.querySelector("tbody tr[data-row]")?.getAttribute("data-patch-id") === "+:patch-b");
             assert.deepStrictEqual(renderedRows, []);
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
-            assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
+            assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
 
             const stablePatch = { ...state.rows[0], id: "P:stable-patch", description: "Stable patch" };
             state.rows.unshift(stablePatch);
@@ -810,7 +818,7 @@ suite("StGit webview", () => {
                 assert.deepStrictEqual(renderedRows, ["P:stable-patch:"]);
                 assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"]'), patchHeader);
                 assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'), patchFile);
-                assert.strictEqual(dom.window.document.querySelector("textarea"), editor);
+                assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
             }
 
             // File counts arrive after the rows and are shown without rendering any row or page region again.
@@ -829,10 +837,22 @@ suite("StGit webview", () => {
         }
     });
 
-    test("scopes patch shortcuts to the webview outside commit editing", () => {
+    test("scopes patch shortcuts to the webview outside commit editing, and submitting to the message editor", () => {
         const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
         const shortcuts: { key: string; command: string; when: string }[] = manifest.contributes.keybindings;
-        const patchShortcuts = shortcuts.filter((binding) => binding.command.startsWith("stgit.") && binding.command !== "stgit.open");
+        const inMessageEditor = (binding: (typeof shortcuts)[number]) => binding.when.includes("resourceScheme == stgit-message");
+        // The same keys as in the pane, but leaving them to the editor where it needs them
+        const messageShortcuts = Object.fromEntries(shortcuts.filter(inMessageEditor).map((binding) => [binding.key, binding]));
+        // Escape is not among them: vim needs it to leave insert mode and more
+        assert.deepStrictEqual(Object.keys(messageShortcuts), ["ctrl+enter", "ctrl+c ctrl+c"]);
+        assert.strictEqual(messageShortcuts["ctrl+enter"].command, "stgit.submitComment");
+        assert.strictEqual(messageShortcuts["ctrl+c ctrl+c"].command, "stgit.submitComment");
+        for (const binding of Object.values(messageShortcuts)) {
+            assert.match(binding.when, /^editorTextFocus && resourceScheme == stgit-message\b/);
+        }
+        // Ctrl+C still copies a selection
+        assert.match(messageShortcuts["ctrl+c ctrl+c"].when, /&& !editorHasSelection$/);
+        const patchShortcuts = shortcuts.filter((binding) => binding.command.startsWith("stgit.") && binding.command !== "stgit.open" && !inMessageEditor(binding));
         assert.ok(patchShortcuts.length > 30);
         assert.ok(!patchShortcuts.some((binding) => binding.key === "enter"));
         for (const binding of patchShortcuts) {
@@ -841,7 +861,7 @@ suite("StGit webview", () => {
             assert.match(binding.when, /!inQuickOpen && !terminalFocus/);
         }
         assert.strictEqual(
-            shortcuts.find((binding) => binding.command === "stgit.submitComment")?.when,
+            patchShortcuts.find((binding) => binding.command === "stgit.submitComment")?.when,
             "activeWebviewPanelId == stgit && stgitEditing && !inQuickOpen && !terminalFocus",
         );
     });
@@ -881,12 +901,11 @@ suite("StGit webview", () => {
         return { dom, document: dom.window.document, messages, view, render, selectedRow };
     }
 
-    test("a recreated webview restores the cursor, scroll position and commit message editor", async () => {
+    test("a recreated webview restores the cursor, scroll position and commit message bar", async () => {
         // Required<> keeps a newly added saved field from compiling until this scenario changes it and sees it restored.
         const expected: Required<StGitWebviewState> = {
             cursor: { selected: { patchId: "P:patch-b", path: "patch-b/second.ts" }, selectionVersion: 1 },
             scrollY: 140,
-            composer: { selectionStart: 3, selectionEnd: 7, height: "260px" },
         };
         const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
         const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
@@ -918,16 +937,9 @@ suite("StGit webview", () => {
             const first = await open(undefined, host);
             first.document.querySelector<HTMLTableRowElement>('tr[data-path="patch-b/second.ts"]')!.click();
             first.dom.window.scrollTo(0, 140);
-            host.editing = { kind: "edit", body: "Commit message" };
+            host.editing = { kind: "edit" };
             first.render(host);
-            await until(() => !!first.document.querySelector("textarea"));
-            const editor = first.document.querySelector("textarea")!;
-            Object.getOwnPropertyDescriptor(first.dom.window.HTMLTextAreaElement.prototype, "value")!.set!.call(editor, "Draft text");
-            editor.dispatchEvent(new first.dom.window.Event("input", { bubbles: true }));
-            await until(() => first.messages.at(-1)?.type === "draft");
-            editor.setSelectionRange(3, 7);
-            editor.style.height = "260px";
-            editor.dispatchEvent(new first.dom.window.MouseEvent("mouseup", { bubbles: true }));
+            await until(() => !!first.document.querySelector(".composer"));
             assert.deepStrictEqual(first.view.saved, expected);
 
             // The extension host outlives the webview and remembers what it was told.
@@ -935,17 +947,12 @@ suite("StGit webview", () => {
                 if (message.type === "select") {
                     host.selected = { patchId: message.patchId!, path: message.path };
                     host.selectionVersion = message.selectionVersion!;
-                } else if (message.type === "draft") {
-                    host.editing.body = message.body!;
                 }
             }
 
             const second = await open(first.view.saved, host);
-            const restoredEditor = second.document.querySelector("textarea")!;
             assert.strictEqual(second.document.querySelector("table")!.outerHTML, first.document.querySelector("table")!.outerHTML);
-            assert.strictEqual(restoredEditor.value, "Draft text");
-            assert.strictEqual(second.document.activeElement, restoredEditor);
-            assert.deepStrictEqual([restoredEditor.selectionStart, restoredEditor.selectionEnd, restoredEditor.style.height], [3, 7, "260px"]);
+            assert.strictEqual(second.document.querySelector(".composer")!.outerHTML, first.document.querySelector(".composer")!.outerHTML);
             assert.strictEqual(second.view.scrollY, 140);
             // The live state is saved again after rendering, so a saved field that was not restored shows up here.
             await until(() => second.view.saved !== first.view.saved);
@@ -1035,8 +1042,8 @@ suite("StGit webview", () => {
         // How each state holder in App.tsx survives VS Code recreating the webview. New state fails this test until it is listed here;
         // saved state must also be added to StGitWebviewState, which the recreation test above then refuses to compile without.
         const survival = {
-            saved: ["selected", "selectedRef", "selectionVersion", "messageRef"],
-            host: ["state", "currentState", "draft"],
+            saved: ["selected", "selectedRef", "selectionVersion"],
+            host: ["state", "currentState"],
             transient: ["restoring", "focusOrigin", "pendingNavigation"],
         };
         const file = path.resolve(__dirname, "../../../src/webview/App.tsx");

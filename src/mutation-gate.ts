@@ -15,7 +15,7 @@ export const viewCommands = {
         "help",
     ],
     // Open or close the commit message editor, which must not overtake a mutation that is still running
-    queued: ["createPatch", "editCommitMessage", "cancel"],
+    queued: ["createPatch", "editCommitMessage", "cancel", "discardCommitMessage"],
 };
 
 export class MutationGate {

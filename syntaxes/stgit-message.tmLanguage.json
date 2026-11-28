@@ -1,0 +1,20 @@
+{
+    "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+    "name": "StGit Message",
+    "scopeName": "text.stgit-message",
+    "patterns": [{ "include": "#header" }, { "include": "#comment" }, { "include": "text.html.markdown" }],
+    "repository": {
+        "header": {
+            "match": "^(Patch|Author|Date)(:)\\s*(.*)$",
+            "captures": {
+                "1": { "name": "keyword.other.header.stgit-message" },
+                "2": { "name": "punctuation.separator.key-value.stgit-message" },
+                "3": { "name": "string.unquoted.header.stgit-message" }
+            }
+        },
+        "comment": {
+            "match": "^#.*$",
+            "name": "comment.line.number-sign.stgit-message"
+        }
+    }
+}

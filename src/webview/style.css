@@ -10,8 +10,7 @@ body {
 }
 #root,
 #root table,
-#root button,
-#root textarea {
+#root button {
     font-family: var(--vscode-editor-font-family, monospace);
 }
 header {
@@ -249,34 +248,29 @@ tr.selected .mark {
 .composer {
     position: sticky;
     bottom: 0;
-    padding: 14px 18px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 18px;
     border-top: 1px solid var(--vscode-panel-border);
     background: var(--vscode-editor-background);
 }
-.composer label {
-    display: block;
-    margin-bottom: 8px;
+.composer .hint {
+    flex: 1;
+    padding: 0;
+    border: 0;
+    background: none;
+    text-align: left;
     font-weight: 600;
 }
-textarea {
-    box-sizing: border-box;
-    width: 100%;
-    /* Scale with the pane, but keep the label and buttons on screen */
-    height: 40vh;
-    min-height: 125px;
-    max-height: calc(100vh - 110px);
-    resize: vertical;
-    font: inherit;
-    color: var(--vscode-input-foreground);
-    background: var(--vscode-input-background);
-    border: 1px solid var(--vscode-input-border);
-    padding: 8px;
+.composer .hint:hover {
+    color: var(--vscode-textLink-activeForeground);
 }
 .actions {
     display: flex;
     gap: 8px;
-    margin-top: 8px;
-    justify-content: flex-end;
+    margin-left: auto;
 }
 .actions button {
     padding: 5px 12px;

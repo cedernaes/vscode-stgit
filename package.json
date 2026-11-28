@@ -17,7 +17,9 @@
         "patch series",
         "git"
     ],
-    "activationEvents": [],
+    "activationEvents": [
+        "onFileSystem:stgit-message"
+    ],
     "main": "./out/extension.js",
     "license": "BSD-2-Clause",
     "repository": {
@@ -60,7 +62,23 @@
                     "when": "comment == stgit-edit"
                 }
             ],
+            "editor/title": [
+                {
+                    "command": "stgit.submitComment",
+                    "when": "resourceScheme == stgit-message",
+                    "group": "navigation@1"
+                },
+                {
+                    "command": "stgit.discardCommitMessage",
+                    "when": "resourceScheme == stgit-message",
+                    "group": "navigation@2"
+                }
+            ],
             "commandPalette": [
+                {
+                    "command": "stgit.discardCommitMessage",
+                    "when": "stgitEditing"
+                },
                 {
                     "command": "stgit.commentCreatePatch",
                     "when": "false"
@@ -77,6 +95,16 @@
                 "filenames": [
                     "StGit"
                 ]
+            },
+            {
+                "id": "stgit-message",
+                "aliases": [
+                    "StGit Message"
+                ],
+                "filenames": [
+                    "STGIT_EDITMSG"
+                ],
+                "configuration": "./syntaxes/stgit-message.language-configuration.json"
             }
         ],
         "grammars": [
@@ -84,6 +112,11 @@
                 "language": "stgit-buffer",
                 "scopeName": "source.stgit",
                 "path": "./syntaxes/stgit.tmLanguage.json"
+            },
+            {
+                "language": "stgit-message",
+                "scopeName": "text.stgit-message",
+                "path": "./syntaxes/stgit-message.tmLanguage.json"
             }
         ],
         "commands": [
@@ -100,7 +133,14 @@
             {
                 "command": "stgit.submitComment",
                 "category": "StGit",
-                "title": "Submit Commit Message"
+                "title": "Submit Commit Message",
+                "icon": "$(check)"
+            },
+            {
+                "command": "stgit.discardCommitMessage",
+                "category": "StGit",
+                "title": "Discard Commit Message",
+                "icon": "$(discard)"
             },
             {
                 "command": "stgit.initializeBranch",
@@ -589,6 +629,16 @@
                 "key": "ctrl+c ctrl+c",
                 "command": "stgit.submitComment",
                 "when": "activeWebviewPanelId == stgit && stgitEditing && !inQuickOpen && !terminalFocus"
+            },
+            {
+                "key": "ctrl+enter",
+                "command": "stgit.submitComment",
+                "when": "editorTextFocus && resourceScheme == stgit-message"
+            },
+            {
+                "key": "ctrl+c ctrl+c",
+                "command": "stgit.submitComment",
+                "when": "editorTextFocus && resourceScheme == stgit-message && !editorHasSelection"
             },
             {
                 "key": "escape",
