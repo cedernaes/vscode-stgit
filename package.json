@@ -706,7 +706,7 @@
         "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\"",
         "watch:webview": "esbuild src/webview/index.tsx --bundle --platform=browser --format=iife --jsx=automatic --target=es2020 --outdir=out/webview --watch",
         "pretest": "npm run compile && npm run lint && npm run test:grammar",
-        "lint": "eslint src --ext ts,tsx",
+        "lint": "eslint src",
         "test": "node ./out/test/runTest.js",
         "test:unit": "npm run compile && mocha --ui tdd \"out/test/unit/**/*.test.js\" && npm run test:grammar",
         "test:grammar": "vscode-tmgrammar-test 'src/test/syntax/*.test.stgit'",
@@ -715,6 +715,7 @@
         "publish": "vsce publish"
     },
     "devDependencies": {
+        "@eslint/js": "^10.0.1",
         "@types/glob": "^8.0.3",
         "@types/jsdom": "^30.0.0",
         "@types/mocha": "^9.1.1",
@@ -722,14 +723,12 @@
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
         "@types/vscode": "^1.91.0",
-        "@typescript-eslint/eslint-plugin": "^5.59.0",
-        "@typescript-eslint/parser": "^5.59.0",
         "@vscode/test-electron": "^2.1.5",
         "@vscode/vsce": "^3.6.0",
         "concurrently": "^10.0.6",
         "esbuild": "^0.28.2",
-        "eslint": "^8.41.0",
-        "eslint-config-prettier": "^9.1.2",
+        "eslint": "^10.16.0",
+        "eslint-config-prettier": "^10.1.9",
         "glob": "^8.0.3",
         "js-yaml": "^4.1.0",
         "jsdom": "^30.1.3",
@@ -739,6 +738,7 @@
         "react": "^19.3.1",
         "react-dom": "^19.3.1",
         "typescript": "^5.0.4",
+        "typescript-eslint": "^8.74.0",
         "vscode-tmgrammar-test": "^0.1.3"
     }
 }

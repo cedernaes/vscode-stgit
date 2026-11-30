@@ -62,6 +62,8 @@ export function parsePackageVersion(json: string): string {
     try {
         pkg = JSON.parse(json) as { version?: unknown };
     } catch (e) {
+        // The message carries the cause; `{ cause }` needs the ES2022 lib.
+        // eslint-disable-next-line preserve-caught-error
         throw new Error(`package.json is not valid JSON: ${String(e)}`);
     }
     if (typeof pkg.version !== "string") {
