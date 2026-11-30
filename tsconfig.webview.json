@@ -4,7 +4,7 @@
         "jsx": "react-jsx",
         "lib": ["ES2020", "DOM"],
         "module": "esnext",
-        "moduleResolution": "node",
+        "moduleResolution": "bundler",
         "noEmit": true
     },
     "include": ["src/webview/**/*"],
