@@ -77,7 +77,8 @@ suite("Rename Test Suite", () => {
 
     test("Removes resolved conflicts from the worktree without losing neighboring changes", async () => {
         const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-conflict-"));
-        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+        // The merge is meant to fail, so keep what it prints out of the test output
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" });
         try {
             git("init", "-q");
             git("config", "user.name", "Test");

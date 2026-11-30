@@ -24,7 +24,8 @@ suite("Writing commit messages", function () {
     this.timeout(30000);
     let dir: string;
     let groups: number;
-    const run = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: dir, encoding: "utf8" });
+    // Errors include what was printed to stderr, so keep it out of the test output
+    const run = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: dir, encoding: "utf8", stdio: "pipe" });
     const topSubject = () => run("git", "log", "-1", "--format=%s").trim();
 
     suiteSetup(async () => {
