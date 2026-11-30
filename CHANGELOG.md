@@ -12,6 +12,16 @@ repository. Changes up to that version are documented in its
 
 ## [Unreleased]
 
+### Changed
+
+- The stgit buffer is now a web view with stricter controls of navigation. This obviates a bunch of issues with overloaded keyboard shortcuts and vim mode quirks.
+- Commit messages are written in a text editor under the StGit window instead of a text box in it, so editor shortcuts and vim mode work. It shows the same template as `stg new` and `stg edit`, where the patch name and author can be changed too, and highlights the message as Markdown. The editor is kept under the StGit window when it is moved or covered. `Ctrl-Enter` or `Ctrl-C Ctrl-C` commits and always closes the editor; should StGit fail, the error offers to edit the message again.
+- Patches and commits with an empty commit message are marked with a "no message" tag instead of showing an empty row, and patches without changes with an "empty" tag.
+
+### Fixed
+
+- Expanding or collapsing patches, marking patches, viewing diffs and opening or cancelling the commit message editor no longer reload the patch series, index and work tree. Since 1.0.1, every command did.
+
 ## [1.1.2] - 2026-11-10
 
 ### Fixed

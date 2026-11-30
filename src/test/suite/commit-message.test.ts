@@ -1,0 +1,134 @@
+import * as assert from "assert";
+import { execFileSync } from "child_process";
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import { messageScheme } from "../../message-editor";
+
+async function until(what: string, condition: () => boolean) {
+    for (let attempt = 0; attempt < 100; attempt++) {
+        if (condition()) {
+            return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.fail(`timed out waiting until ${what}`);
+}
+
+const allTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs);
+const describeGroups = () => vscode.window.tabGroups.all.map((group) => `${group.viewColumn}: ${group.tabs.map((tab) => tab.label).join(", ")}`).join(" | ");
+const messageTabs = () => allTabs().filter((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.scheme === messageScheme);
+
+suite("Writing commit messages", function () {
+    this.timeout(30000);
+    let dir: string;
+    let groups: number;
+    // Errors include what was printed to stderr, so keep it out of the test output
+    const run = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: dir, encoding: "utf8", stdio: "pipe" });
+    const topSubject = () => run("git", "log", "-1", "--format=%s").trim();
+
+    suiteSetup(async () => {
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        // Empty groups survive closing all editors, and VS Code keeps the layout from the last run
+        await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{}] });
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-message-"));
+        run("git", "init", "-q");
+        run("git", "config", "user.name", "Test");
+        run("git", "config", "user.email", "test@example.org");
+        await fs.writeFile(path.join(dir, "file.txt"), "content\n");
+        run("git", "add", ".");
+        run("git", "commit", "-qm", "initial");
+        run("stg", "init");
+        // The pane opens on the repository of the active file
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "file.txt")));
+        await vscode.commands.executeCommand("stgit.open");
+        await until("the StGit pane opens", () => allTabs().some((tab) => tab.input instanceof vscode.TabInputWebview));
+        groups = vscode.window.tabGroups.all.length;
+    });
+
+    suiteTeardown(async () => {
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    async function writeMessage(text: string): Promise<vscode.TextEditor> {
+        await vscode.commands.executeCommand("stgit.createPatch");
+        await until("the message editor opens", () => vscode.window.activeTextEditor?.document.uri.scheme === messageScheme);
+        const editor = vscode.window.activeTextEditor!;
+        assert.strictEqual(editor.document.languageId, "stgit-message");
+        assert.strictEqual(vscode.window.tabGroups.all.length, groups + 1, `it opens in a group of its own: ${describeGroups()}`);
+        // The template of `stg new`: the patch name, author and date, then room for the message, then help
+        const lines = editor.document.getText().split("\n");
+        assert.deepStrictEqual(lines.slice(0, 2), ["Patch:  ", "Author: Test <test@example.org>"]);
+        assert.match(lines[2], /^Date: {3}\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [+-]\d{4}$/);
+        assert.match(lines[6], /^# Please enter the message for your patch/);
+        assert.deepStrictEqual(editor.selection.active, new vscode.Position(4, 0), "the cursor starts where the message goes");
+        await editor.edit((edit) => edit.insert(editor.selection.active, text));
+        return editor;
+    }
+
+    test("takes the patch name and author from the template", async () => {
+        const editor = await writeMessage("Named by hand");
+        await editor.edit((edit) => {
+            edit.insert(new vscode.Position(0, "Patch:  ".length), "my-name");
+            edit.replace(editor.document.lineAt(1).range, "Author: Someone Else <else@example.org>");
+        });
+        await vscode.commands.executeCommand("stgit.submitComment");
+        await until("the patch is created", () => topSubject() === "Named by hand");
+        assert.strictEqual(run("stg", "top").trim(), "my-name");
+        assert.strictEqual(run("git", "log", "-1", "--format=%an <%ae>").trim(), "Someone Else <else@example.org>");
+        assert.strictEqual(run("git", "log", "-1", "--format=%B").trim(), "Named by hand", "the help is left out");
+        await until("the message editor is gone", () => !messageTabs().length);
+    });
+
+    test("closes without creating a patch when there is no message, like stg new", async () => {
+        const top = run("stg", "top").trim();
+        await writeMessage("");
+        await vscode.commands.executeCommand("stgit.submitComment");
+        await until("the message editor is gone", () => !messageTabs().length);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.strictEqual(run("stg", "top").trim(), top);
+    });
+
+    test("closes when StGit fails, leaving the work tree alone", async () => {
+        const series = run("stg", "series");
+        await fs.writeFile(path.join(dir, "file.txt"), "changed\n");
+        const editor = await writeMessage("Invalid name");
+        await editor.edit((edit) => edit.insert(new vscode.Position(0, "Patch:  ".length), "bad..name"));
+        await vscode.commands.executeCommand("stgit.submitComment");
+        await until("the message editor is gone", () => !messageTabs().length);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.strictEqual(run("stg", "series"), series);
+        // Refreshing after a failed `stg new` would have put the change in the previous patch
+        assert.strictEqual(run("git", "diff", "--name-only").trim(), "file.txt");
+        run("git", "checkout", "file.txt");
+    });
+
+    test("commits the message written in the editor, saved or not", async () => {
+        await writeMessage("Written in a text editor\n\nWith a body");
+        await vscode.commands.executeCommand("stgit.submitComment");
+        await until("the patch is created", () => topSubject() === "Written in a text editor");
+        assert.strictEqual(run("git", "log", "-1", "--format=%b").trim(), "With a body");
+        await until("the message editor and its group are gone", () => !messageTabs().length && vscode.window.tabGroups.all.length === groups);
+    });
+
+    test("commits a saved message when its editor is closed, like git commit", async () => {
+        const editor = await writeMessage("Saved and closed");
+        await editor.document.save();
+        await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+        await until("the patch is created", () => topSubject() === "Saved and closed");
+        await until("the group is gone", () => vscode.window.tabGroups.all.length === groups);
+    });
+
+    test("cancels when the editor is closed without saving", async () => {
+        await writeMessage("Never saved");
+        await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+        await until("the message editor and its group are gone", () => !messageTabs().length && vscode.window.tabGroups.all.length === groups);
+        // Long enough for a patch that was going to be created
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        // The series is not compared as a whole: the refresh after the previous patch may still show its temporary patch
+        assert.doesNotMatch(run("stg", "series"), /never-saved/);
+        assert.strictEqual(topSubject(), "Saved and closed");
+    });
+});

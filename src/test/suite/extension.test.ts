@@ -84,6 +84,180 @@ suite("Extension Test Suite", () => {
         const subject = "Fix #123 and #456";
         const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} fix-bug # ${subject}`, `${subject}\n`, reader);
         assert.strictEqual(patch.description, subject);
+        // As `stg series --description` lists a patch with an empty commit message, which the pane marks
+        const unnamed = StGitPatch.fromSeries(`*+ ${"a".repeat(40)} renamed         #`, "", reader);
+        assert.strictEqual(unnamed.description, "");
+        assert.strictEqual(unnamed.label, "renamed");
+    });
+
+    test("Keeps patch row identity stable across applied, popped and refreshed series entries", () => {
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
+            },
+        );
+        const applied = StGitPatch.fromSeries(` > ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
+        const popped = StGitPatch.fromSeries(` - ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
+        const refreshed = StGitPatch.fromSeries(` + ${"b".repeat(40)} fix-identity # Updated subject`, "Updated subject\n", reader);
+        const other = StGitPatch.fromSeries(` > ${"a".repeat(40)} other-patch # Fix identity`, "Fix identity\n", reader);
+        assert.strictEqual(applied.kind, "+");
+        assert.strictEqual(popped.kind, "-");
+        assert.strictEqual(applied.rowId, "P:fix-identity");
+        assert.strictEqual(popped.rowId, applied.rowId);
+        assert.strictEqual(refreshed.rowId, applied.rowId);
+        assert.notStrictEqual(other.rowId, applied.rowId);
+        assert.strictEqual(new WorkTree(reader, false).rowId, "W:");
+    });
+
+    test("Shares cached files across reloaded patch and history rows using the listed commit SHA", async () => {
+        const calls: string[][] = [];
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => assert.fail("Commit file reads must check the exit status"),
+                runCommand: async (command, args) => {
+                    assert.strictEqual(command, "git");
+                    assert.strictEqual(args[0], "diff-tree");
+                    calls.push(args);
+                    return { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const sha = "a".repeat(40);
+        const first = StGitPatch.fromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const reloaded = StGitPatch.fromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const history = new History(reader, sha, "Committed patch");
+        await Promise.all([first.fetchDetails(), reloaded.fetchDetails(), history.fetchDetails()]);
+        assert.strictEqual(calls.length, 1);
+        assert.strictEqual(first.deltas[0].path, "file.txt");
+        assert.notStrictEqual(first.deltas[0], reloaded.deltas[0]);
+        assert.notStrictEqual(first.deltas[0], history.deltas[0]);
+
+        const refreshedSha = "b".repeat(40);
+        const refreshed = StGitPatch.fromSeries(` > ${refreshedSha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        await refreshed.fetchDetails();
+        assert.strictEqual(calls.length, 2);
+        assert.strictEqual(calls[1][calls[1].length - 1], refreshedSha);
+    });
+
+    test("Retries failed commit details on the same row", async () => {
+        let attempts = 0;
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () =>
+                    ++attempts === 1
+                        ? { stdout: "", stderr: "read failed", ecode: 1 }
+                        : { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 },
+            },
+        );
+        const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} retry-patch # Retry patch`, "Retry patch\n", reader);
+        await assert.rejects(patch.fetchDetails(), /read failed/);
+        await patch.fetchDetails();
+        assert.strictEqual(attempts, 2);
+        assert.strictEqual(patch.deltas[0].path, "file.txt");
+    });
+
+    test("Expands a row at once, and collapses it again if its files cannot be read", async () => {
+        let attempts = 0;
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () =>
+                    ++attempts === 1
+                        ? { stdout: "", stderr: "read failed", ecode: 1 }
+                        : { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 },
+            },
+        );
+        const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} expand-patch # Expand patch`, "Expand patch\n", reader);
+        const failed = patch.toggleExpanded();
+        assert.strictEqual(patch.isExpanded, true);
+        await assert.rejects(failed, /read failed/);
+        assert.strictEqual(patch.isExpanded, false);
+        await patch.toggleExpanded();
+        assert.strictEqual(patch.isExpanded, true);
+        assert.strictEqual(patch.deltas[0].path, "file.txt");
+    });
+
+    test("A reloaded row takes over the view state its predecessor has when it is shown", async () => {
+        const oldSha = "a".repeat(40);
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => {
+                    const file = args[args.length - 1] === oldSha ? "old-file.txt" : "new-file.txt";
+                    return { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0${file}\0`, stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const series = (sha: string) => StGitPatch.fromSeries(` > ${sha} reloaded-patch # Reloaded patch`, "Reloaded patch\n", reader);
+        let redrawn = 0;
+        const shown = series(oldSha);
+
+        // The row is expanded and marked after its replacement was read, but before the replacement is shown.
+        const refreshed = series("b".repeat(40));
+        shown.setMarked(true);
+        await shown.toggleExpanded();
+        refreshed.inherit(shown, () => redrawn++);
+        assert.strictEqual(refreshed.marked, true);
+        assert.strictEqual(refreshed.isExpanded, true);
+        assert.strictEqual(refreshed.deltas[0].path, "old-file.txt");
+        assert.strictEqual(redrawn, 0);
+        await refreshed.fetchDetails();
+        assert.strictEqual(refreshed.deltas[0].path, "new-file.txt");
+        assert.strictEqual(redrawn, 1);
+
+        // The other way around: collapsed and unmarked after its replacement was read with files.
+        const reloaded = series("b".repeat(40));
+        await reloaded.toggleExpanded();
+        refreshed.setMarked(false);
+        await refreshed.toggleExpanded();
+        reloaded.inherit(refreshed, () => redrawn++);
+        assert.strictEqual(reloaded.marked, false);
+        assert.strictEqual(reloaded.isExpanded, false);
+        assert.strictEqual(reloaded.deltas[0].path, "new-file.txt");
+        assert.strictEqual(redrawn, 1);
+
+        const workTree = new WorkTree(reader, false);
+        await workTree.toggleExpanded();
+        const reloadedWorkTree = new WorkTree(reader, false);
+        await reloadedWorkTree.fetchDetails();
+        reloadedWorkTree.inherit(workTree, () => redrawn++);
+        assert.strictEqual(reloadedWorkTree.isExpanded, false);
+        assert.strictEqual(redrawn, 1);
+    });
+
+    test("A row takes the files of a commit that was read before from the cache, without waiting", async () => {
+        const reads: string[] = [];
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => {
+                    reads.push(args[args.length - 1]);
+                    return { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const sha = "a".repeat(40);
+        const unread = StGitPatch.fromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        assert.strictEqual(unread.useCachedFiles(), false);
+        assert.strictEqual(unread.deltas.length, 0);
+
+        await reader.readCommitFiles(sha);
+        const reloaded = StGitPatch.fromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        assert.strictEqual(reloaded.useCachedFiles(), true);
+        assert.strictEqual(reloaded.deltas[0].path, "file.txt");
+        assert.strictEqual(reloaded.useCachedFiles(), false);
+        await reloaded.fetchDetails();
+        assert.strictEqual(new History(reader, sha, "Committed patch").useCachedFiles(), true);
+        assert.strictEqual(new WorkTree(reader, false).useCachedFiles(), false);
+        assert.deepStrictEqual(reads, [sha]);
     });
 
     test("Shows the work-tree expansion state in its header", async () => {
@@ -132,15 +306,14 @@ suite("Extension Test Suite", () => {
         assert.deepStrictEqual(commit.getLines(), ["▸ abc12   Committed change"]);
     });
 
-    test("Disables native folding in the StGit document", async () => {
+    test("Registers StGit webview actions without a virtual document", async () => {
         const extension = vscode.extensions.getExtension("cedernaes.stgit-revived");
         assert.ok(extension);
         await extension.activate();
-        const uri = vscode.Uri.from({ scheme: "stgit", path: "/StGit" });
-        const doc = await vscode.workspace.openTextDocument(uri);
-        assert.strictEqual(doc.languageId, "stgit-buffer");
-        const ranges = await vscode.commands.executeCommand<vscode.FoldingRange[]>("vscode.executeFoldingRangeProvider", uri);
-        assert.deepStrictEqual(ranges, []);
+        const registered = await vscode.commands.getCommands(true);
+        assert.ok(registered.includes("stgit.open"));
+        assert.ok(registered.includes("stgit.refresh"));
+        assert.ok(registered.includes("stgit.submitComment"));
     });
 
     test("Keeps the cursor on its file when a redraw changes line counts", () => {

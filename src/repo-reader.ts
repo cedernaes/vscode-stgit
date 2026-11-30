@@ -1,7 +1,11 @@
 import type { run, runCommand } from "./util";
 
+const COMMIT_FILE_CACHE_LIMIT = 500;
+
 export class RepoReader {
     readonly cwd: string;
+    private readonly commitFiles = new Map<string, string>();
+    private readonly commitFileReads = new Map<string, Promise<string>>();
 
     constructor(
         repo: { topLevelDir: string },
@@ -20,37 +24,93 @@ export class RepoReader {
     runCommand(command: Parameters<typeof runCommand>[0], args: string[], opts?: Parameters<typeof runCommand>[2]) {
         return this.commands.runCommand(command, args, { ...opts, env: { GIT_OPTIONAL_LOCKS: "0", ...opts?.env }, cwd: this.cwd });
     }
+
+    cachedCommitFiles(sha: string): string | undefined {
+        return this.commitFiles.get(sha);
+    }
+
+    readCommitFiles(sha: string): Promise<string> {
+        const cached = this.commitFiles.get(sha);
+        if (cached !== undefined) {
+            this.commitFiles.delete(sha);
+            this.commitFiles.set(sha, cached);
+            return Promise.resolve(cached);
+        }
+        const pending = this.commitFileReads.get(sha);
+        if (pending) {
+            return pending;
+        }
+        const read = this.runCommand("git", ["diff-tree", "--find-renames", "-z", "--no-commit-id", "-r", sha])
+            .then((result) => {
+                if (result.ecode !== 0) {
+                    throw new Error(result.stderr || `git diff-tree failed with exit code ${result.ecode}`);
+                }
+                const files = result.stdout;
+                this.commitFiles.set(sha, files);
+                if (this.commitFiles.size > COMMIT_FILE_CACHE_LIMIT) {
+                    const oldest = this.commitFiles.keys().next().value;
+                    if (oldest !== undefined) {
+                        this.commitFiles.delete(oldest);
+                    }
+                }
+                return files;
+            })
+            .finally(() => this.commitFileReads.delete(sha));
+        this.commitFileReads.set(sha, read);
+        return read;
+    }
 }
 
 export class LatestLoad {
     private version = 0;
+    private loading = false;
+
+    constructor(private readonly onLoadingChange: (loading: boolean) => void = () => undefined) {}
+
+    private setLoading(loading: boolean) {
+        if (this.loading !== loading) {
+            this.loading = loading;
+            this.onLoadingChange(loading);
+        }
+    }
 
     invalidate() {
         this.version++;
+        this.setLoading(false);
     }
 
     async run<T>(read: () => Promise<T>, publish: (value: T) => void, onError: (error: unknown) => void) {
         const version = ++this.version;
-        let value: T;
+        this.setLoading(true);
         try {
-            value = await read();
+            const value = await read();
+            if (version === this.version) {
+                publish(value);
+            }
         } catch (error) {
             if (version === this.version) {
                 onError(error);
             }
-            return;
-        }
-        if (version === this.version) {
-            publish(value);
+        } finally {
+            if (version === this.version) {
+                this.setLoading(false);
+            }
         }
     }
 }
 
 export class RepoDisplayLoads {
     private reader: RepoReader;
-    private readonly series = new LatestLoad();
-    private readonly changes = new LatestLoad();
+    private readonly series = new LatestLoad((loading) => this.updateLoading("series", loading));
+    private readonly changes = new LatestLoad((loading) => this.updateLoading("changes", loading));
     private paused = false;
+    private disposed = false;
+    private seriesLoading = false;
+    private changesLoading = false;
+    private prefetchQueue: string[] = [];
+    private prefetchTimer: NodeJS.Immediate | undefined;
+    private prefetchRunning = 0;
+    private prefetched: (() => void) | undefined;
 
     constructor(
         repo: { topLevelDir: string },
@@ -59,8 +119,22 @@ export class RepoDisplayLoads {
             runCommand: typeof runCommand;
         },
         private readonly onError: (kind: "series" | "changes", error: unknown) => void,
+        private readonly onLoadingChange: (loading: boolean) => void = () => undefined,
     ) {
         this.reader = new RepoReader(repo, commands);
+    }
+
+    private updateLoading(kind: "series" | "changes", loading: boolean) {
+        const wasLoading = this.seriesLoading || this.changesLoading;
+        if (kind === "series") {
+            this.seriesLoading = loading;
+        } else {
+            this.changesLoading = loading;
+        }
+        const isLoading = this.seriesLoading || this.changesLoading;
+        if (wasLoading !== isLoading && !this.disposed) {
+            this.onLoadingChange(isLoading);
+        }
     }
 
     get currentReader() {
@@ -69,34 +143,83 @@ export class RepoDisplayLoads {
 
     pause() {
         this.paused = true;
+        this.cancelPrefetch();
         this.series.invalidate();
         this.changes.invalidate();
     }
 
     resume() {
+        if (this.disposed) {
+            return;
+        }
         this.paused = false;
     }
 
     switchRepository(repo: { topLevelDir: string }) {
+        this.cancelPrefetch();
         this.series.invalidate();
         this.changes.invalidate();
         this.reader = new RepoReader(repo, this.commands);
     }
 
-    loadSeries<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void) {
-        if (this.paused) {
+    // `prefetched` is called once when every commit selected by `prefetch` has been read, unless the batch is cancelled first
+    loadSeries<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void, prefetch?: (value: T) => string[], prefetched?: () => void) {
+        if (this.paused || this.disposed) {
             return Promise.resolve();
         }
+        this.cancelPrefetch();
         const reader = this.reader;
         return this.series.run(
             () => read(reader),
-            publish,
+            (value) => {
+                publish(value);
+                if (prefetch && reader === this.reader && !this.paused && !this.disposed) {
+                    this.prefetchQueue = [...new Set(prefetch(value))].slice(0, COMMIT_FILE_CACHE_LIMIT);
+                    this.prefetched = prefetched;
+                    this.prefetchTimer = setImmediate(() => {
+                        this.prefetchTimer = undefined;
+                        this.drainPrefetch();
+                    });
+                }
+            },
             (error) => this.onError("series", error),
         );
     }
 
+    private cancelPrefetch() {
+        this.prefetchQueue = [];
+        this.prefetched = undefined;
+        if (this.prefetchTimer) {
+            clearImmediate(this.prefetchTimer);
+            this.prefetchTimer = undefined;
+        }
+    }
+
+    private drainPrefetch() {
+        if (this.paused || this.disposed || this.prefetchTimer) {
+            return;
+        }
+        while (this.prefetchRunning < 2 && this.prefetchQueue.length) {
+            const sha = this.prefetchQueue.shift()!;
+            const reader = this.reader;
+            this.prefetchRunning++;
+            void reader
+                .readCommitFiles(sha)
+                .catch(() => undefined)
+                .finally(() => {
+                    this.prefetchRunning--;
+                    this.drainPrefetch();
+                });
+        }
+        if (!this.prefetchRunning) {
+            const prefetched = this.prefetched;
+            this.prefetched = undefined;
+            prefetched?.();
+        }
+    }
+
     loadChanges<T>(read: (reader: RepoReader) => Promise<T>, publish: (value: T) => void) {
-        if (this.paused) {
+        if (this.paused || this.disposed) {
             return Promise.resolve();
         }
         const reader = this.reader;
@@ -108,6 +231,8 @@ export class RepoDisplayLoads {
     }
 
     dispose() {
+        this.disposed = true;
+        this.cancelPrefetch();
         this.series.invalidate();
         this.changes.invalidate();
     }

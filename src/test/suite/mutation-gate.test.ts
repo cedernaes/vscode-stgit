@@ -1,5 +1,7 @@
 import * as assert from "assert";
-import { MutationGate } from "../../mutation-gate";
+import { readFileSync } from "fs";
+import * as path from "path";
+import { MutationGate, viewCommands } from "../../mutation-gate";
 import { RepoDisplayLoads } from "../../repo-reader";
 
 suite("Mutation gate", () => {
@@ -73,5 +75,41 @@ suite("Mutation gate", () => {
             /failed/,
         );
         assert.deepStrictEqual(events, ["paused", "resumed"]);
+    });
+
+    test("runs view commands without pausing or reloading, and only makes the commit message editor wait for a mutation", async () => {
+        const events: string[] = [];
+        let finishRefresh!: () => void;
+        const gate = new MutationGate(
+            () => events.push("paused"),
+            () => events.push("resumed and reloaded"),
+        );
+        await gate.command("toggleExpand", () => events.push("expanded"));
+        await gate.command("createPatch", () => events.push("editor opened"));
+        assert.deepStrictEqual(events.splice(0), ["expanded", "editor opened"]);
+
+        const refresh = gate.command("refresh", async () => {
+            events.push("refresh started");
+            await new Promise<void>((resolve) => {
+                finishRefresh = resolve;
+            });
+        });
+        const cancel = gate.command("cancel", () => events.push("editor closed"));
+        await gate.command("markPatch", () => events.push("marked"));
+        assert.deepStrictEqual(events, ["paused", "marked", "refresh started"]);
+        finishRefresh();
+        await Promise.all([refresh, cancel]);
+        assert.deepStrictEqual(events, ["paused", "marked", "refresh started", "resumed and reloaded", "editor closed"]);
+    });
+
+    test("lists only existing commands as view commands, since a misspelled one would silently run as a mutation", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const contributed: string[] = manifest.contributes.commands.map((entry: { command: string }) => entry.command);
+        const listed = [...viewCommands.immediate, ...viewCommands.queued];
+        assert.deepStrictEqual(
+            listed.filter((name) => !contributed.includes(`stgit.${name}`)),
+            [],
+        );
+        assert.strictEqual(new Set(listed).size, listed.length);
     });
 });

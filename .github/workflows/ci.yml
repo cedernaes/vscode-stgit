@@ -44,6 +44,15 @@ jobs:
             - name: Run the unit tests
               run: npm run test:unit
 
+            - name: Install StGit
+              # The integration tests run stg. Distributions ship old releases, so take one from upstream.
+              run: |
+                  cd "$RUNNER_TEMP"
+                  curl -fsSLO https://github.com/stacked-git/stgit/releases/download/v2.5.0/stgit_2.5.0-1_amd64.deb
+                  echo "cf9db4b68c4b45dbfe01f537f119a9c6fa234719ac337b36cfeed5d5933d33e8  stgit_2.5.0-1_amd64.deb" | sha256sum -c -
+                  sudo apt-get install -y ./stgit_2.5.0-1_amd64.deb
+                  stg --version
+
             - name: Run the integration tests
               # VS Code needs a display, even when only running tests.
               run: xvfb-run -a node ./out/test/runTest.js

@@ -1,0 +1,1115 @@
+import * as assert from "assert";
+import { readFileSync } from "fs";
+import * as path from "path";
+import * as vm from "vm";
+import { buildSync } from "esbuild";
+import { JSDOM } from "jsdom";
+import * as runtime from "react/jsx-runtime";
+import * as ts from "typescript";
+import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
+import type { StGitNavigation, StGitViewState, StGitWebviewState } from "../../stgit-webview";
+
+async function until(condition: () => boolean) {
+    for (let attempt = 0; attempt < 30; attempt++) {
+        if (condition()) {
+            return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.ok(condition(), "webview did not update in time");
+}
+
+suite("StGit view snapshots", () => {
+    function snapshot(): StGitViewState {
+        return {
+            branch: "feature/snapshots",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "+:patch-a" },
+            selectionVersion: 0,
+            loading: false,
+            editing: { kind: "create" },
+            fileCounts: {},
+            rows: ["patch-a", "patch-b"].map((name) => ({
+                id: `+:${name}`,
+                kind: "+",
+                symbol: "+",
+                description: name,
+                expanded: true,
+                marked: false,
+                empty: false,
+                highlighted: false,
+                files: ["first", "second"].map((file) => ({ path: `${name}/${file}.ts`, name: file, status: "Modified", kind: "M", highlighted: false })),
+            })),
+        };
+    }
+
+    test("accepts the initial snapshot and reuses an identical cloned snapshot", () => {
+        const previous = snapshot();
+        assert.strictEqual(reconcileStGitViewState(null, previous), previous);
+        assert.strictEqual(reconcileStGitViewState(previous, snapshot()), previous);
+    });
+
+    test("metadata-only updates preserve the table, selection and editing references", () => {
+        const previous = snapshot();
+        const incoming = { ...snapshot(), loading: true, branch: "feature/updated" };
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.notStrictEqual(next, previous);
+        assert.strictEqual(next.loading, true);
+        assert.strictEqual(next.branch, incoming.branch);
+        assert.strictEqual(next.rows, previous.rows);
+        assert.strictEqual(next.selected, previous.selected);
+        assert.strictEqual(next.editing, previous.editing);
+    });
+
+    test("a file update replaces only its file and ancestor references without mutating either snapshot", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.rows[0].files[0].status = "Added";
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.notStrictEqual(next.rows, previous.rows);
+        assert.notStrictEqual(next.rows[0], previous.rows[0]);
+        assert.notStrictEqual(next.rows[0].files, previous.rows[0].files);
+        assert.strictEqual(next.rows[0].files[0], incoming.rows[0].files[0]);
+        assert.strictEqual(next.rows[0].files[1], previous.rows[0].files[1]);
+        assert.strictEqual(next.rows[1], previous.rows[1]);
+        assert.deepStrictEqual(previous, snapshot());
+        assert.notStrictEqual(incoming.rows[1], previous.rows[1]);
+        assert.deepStrictEqual(next, incoming);
+    });
+
+    test("reordering patches preserves their identities and reordering files preserves surviving file identities", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.rows.reverse();
+        const reordered = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(reordered.rows[0], previous.rows[1]);
+        assert.strictEqual(reordered.rows[1], previous.rows[0]);
+
+        incoming.rows[0].files.reverse();
+        const next = reconcileStGitViewState(reordered, incoming);
+        assert.strictEqual(next.rows[0].files[0], previous.rows[1].files[1]);
+        assert.strictEqual(next.rows[0].files[1], previous.rows[1].files[0]);
+        assert.strictEqual(next.rows[1], previous.rows[0]);
+    });
+
+    test("insertions and removals retain surviving patches and files", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.rows.unshift({ ...snapshot().rows[0], id: "+:patch-new" });
+        incoming.rows[1].files.shift();
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.rows.length, 3);
+        assert.strictEqual(next.rows[0], incoming.rows[0]);
+        assert.strictEqual(next.rows[1].files.length, 1);
+        assert.strictEqual(next.rows[1].files[0], previous.rows[0].files[1]);
+        assert.strictEqual(next.rows[2], previous.rows[1]);
+
+        incoming.rows.splice(0, 2);
+        const removed = reconcileStGitViewState(next, incoming);
+        assert.strictEqual(removed.rows.length, 1);
+        assert.strictEqual(removed.rows[0], previous.rows[1]);
+    });
+
+    test("selection and editing updates remain visible while rows are reused", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        incoming.selected = { patchId: "+:patch-b", path: "patch-b/first.ts" };
+        incoming.editing = { kind: "edit" };
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.rows, previous.rows);
+        assert.strictEqual(next.selected, incoming.selected);
+        assert.strictEqual(next.editing, incoming.editing);
+        assert.strictEqual(reconcileStGitViewState(next, { ...incoming, editing: null }).editing, null);
+    });
+
+    test("file counts that arrive later replace only the counts", () => {
+        const previous = { ...snapshot(), fileCounts: { "+:patch-a": 2 } };
+        assert.strictEqual(reconcileStGitViewState(previous, { ...snapshot(), fileCounts: { "+:patch-a": 2 } }), previous);
+        const incoming = { ...snapshot(), fileCounts: { "+:patch-a": 2, "+:patch-b": 5 } };
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.fileCounts, incoming.fileCounts);
+        assert.strictEqual(next.rows, previous.rows);
+        assert.strictEqual(next.selected, previous.selected);
+        assert.strictEqual(next.editing, previous.editing);
+    });
+
+    test("selection follows surviving row keys, not position or patch kind", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        const selected = { patchId: "+:patch-a", path: "patch-a/first.ts" };
+        incoming.rows.reverse();
+        incoming.rows[1].kind = "-";
+        incoming.rows[1].files.reverse();
+        assert.strictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), selected);
+    });
+
+    test("a missing file falls back to a surviving neighbor or its collapsed or empty parent", () => {
+        const previous = snapshot();
+        const incoming = snapshot();
+        const selected = { patchId: "+:patch-a", path: "patch-a/first.ts" };
+        incoming.rows[0].files.shift();
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a", path: "patch-a/second.ts" });
+        const lastRemoved = snapshot();
+        lastRemoved.rows[0].files.pop();
+        assert.deepStrictEqual(reconcileStGitSelection({ patchId: "+:patch-a", path: "patch-a/second.ts" }, previous.rows, lastRemoved.rows), selected);
+        incoming.rows[0].expanded = false;
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a" });
+        incoming.rows[0].expanded = true;
+        incoming.rows[0].files = [];
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a" });
+    });
+
+    test("a missing patch chooses the next surviving header, then the previous one, with a safe empty view", () => {
+        const { rows } = snapshot();
+        assert.deepStrictEqual(reconcileStGitSelection({ patchId: rows[0].id, path: "patch-a/first.ts" }, rows, rows.slice(1)), { patchId: rows[1].id });
+        assert.deepStrictEqual(reconcileStGitSelection({ patchId: rows[1].id }, rows, rows.slice(0, 1)), { patchId: rows[0].id });
+        const selected = { patchId: "missing" };
+        assert.strictEqual(reconcileStGitSelection(selected, rows, []), selected);
+        assert.deepStrictEqual(reconcileStGitSelection(selected, [], [{ ...rows[0], id: "I:", kind: "I" }]), { patchId: "I:" });
+    });
+
+    test("saved webview state survives serialization and loses only the fields that cannot be trusted", () => {
+        const saved: Required<StGitWebviewState> = {
+            cursor: { selected: { patchId: "P:patch-a", path: "patch-a/first.ts" }, selectionVersion: 4 },
+            scrollY: 140,
+        };
+        const { cursor, scrollY } = saved;
+        const onHeader = { selected: { patchId: "P:patch-a" }, selectionVersion: 4 };
+        assert.deepStrictEqual(parseStGitWebviewState(JSON.parse(JSON.stringify(saved))), saved);
+        assert.deepStrictEqual(parseStGitWebviewState({ cursor: onHeader }), { cursor: onHeader });
+        assert.deepStrictEqual(parseStGitWebviewState(undefined), {});
+        assert.deepStrictEqual(parseStGitWebviewState("scrollY"), {});
+        assert.deepStrictEqual(parseStGitWebviewState({ scrollY: 60, filter: "from a newer version" }), { scrollY: 60 });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: { patchId: 7 }, selectionVersion: 4 } }), { scrollY });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: cursor.selected } }), { scrollY });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140" }), { cursor });
+        // The commit message editor of older versions kept its caret and height here
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, composer: { selectionStart: 3, selectionEnd: 7, height: "260px" } }), saved);
+    });
+});
+
+suite("StGit webview", () => {
+    test("loads the compiled React bundle and stylesheet under a restrictive CSP", () => {
+        const assetRoot = path.resolve(__dirname, "../../../out/webview");
+        const script = readFileSync(path.join(assetRoot, "index.js"), "utf8");
+        assert.doesNotThrow(() => new vm.Script(script));
+        assert.ok(readFileSync(path.join(assetRoot, "index.css"), "utf8").includes(".loading"));
+        const webview = {
+            cspSource: "vscode-resource:",
+            asWebviewUri: (uri: { toString(): string }) => uri,
+        } as unknown as Parameters<typeof stgitWebviewHtml>[0];
+        const assets = {
+            script: { toString: () => "vscode-resource:/out/webview/index.js?v=1" },
+            style: { toString: () => "vscode-resource:/out/webview/index.css?v=1" },
+        } as Parameters<typeof stgitWebviewHtml>[1];
+        const html = stgitWebviewHtml(webview, assets);
+        assert.match(html, /default-src 'none'/);
+        assert.match(html, /script-src vscode-resource:/);
+        assert.match(html, /src="vscode-resource:.*index\.js\?v=1"/);
+        assert.match(html, /href="vscode-resource:.*index\.css\?v=1"/);
+        assert.doesNotMatch(html, /<script>.*<\/script>/s);
+    });
+
+    test("renders state safely and sends selection, commands and commit message actions", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const style = dom.window.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        dom.window.document.head.append(style);
+        const vscodeStyle = dom.window.document.createElement("style");
+        vscodeStyle.textContent = "body, table, button, textarea { font-family: sans-serif; }";
+        dom.window.document.head.append(vscodeStyle);
+        const messages: unknown[] = [];
+        let persistedScroll = 60;
+        const restoredScroll: number[] = [];
+        Object.defineProperty(dom.window, "scrollTo", { value: (_x: number, scrollY: number) => restoredScroll.push(scrollY) });
+        const webviewApi = {
+            postMessage: (message: unknown) => messages.push(JSON.parse(JSON.stringify(message))),
+            getState: () => ({ scrollY: persistedScroll }),
+            setState: (state: { scrollY: number }) => {
+                persistedScroll = state.scrollY;
+            },
+        };
+        (dom.window as unknown as { acquireVsCodeApi: () => typeof webviewApi }).acquireVsCodeApi = () => webviewApi;
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        const script = readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8");
+        try {
+            dom.window.eval(script);
+            await until(() => messages.some((message) => (message as { type: string }).type === "ready"));
+
+            const state: StGitViewState = {
+                branch: "feature/<branch>",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "+:patch" },
+                selectionVersion: 0,
+                loading: true,
+                editing: null,
+                fileCounts: {},
+                rows: [
+                    {
+                        id: "+:patch",
+                        kind: "+",
+                        symbol: "+",
+                        description: "<img src=x onerror=alert(1)>",
+                        expanded: true,
+                        marked: false,
+                        empty: false,
+                        highlighted: false,
+                        files: [{ path: "file-a", name: "file-a", status: "Modified", kind: "M", highlighted: false }],
+                    },
+                    {
+                        id: "I:",
+                        kind: "I",
+                        symbol: "Index",
+                        description: "Index",
+                        expanded: true,
+                        marked: false,
+                        empty: false,
+                        highlighted: false,
+                        files: [{ path: "old-name", name: "old-name -> new-name", status: "Rename 100%", kind: "R", highlighted: false }],
+                    },
+                    {
+                        id: "W:",
+                        kind: "W",
+                        symbol: "Work Tree",
+                        description: "Work Tree",
+                        expanded: true,
+                        marked: false,
+                        empty: false,
+                        highlighted: false,
+                        files: [{ path: "local-file", name: "local-file", status: "Modified", kind: "M", highlighted: false }],
+                    },
+                ],
+            };
+            const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-path="file-a"]'));
+            assert.deepStrictEqual(restoredScroll, [60]);
+            assert.strictEqual(dom.window.document.querySelector("img"), null);
+            assert.match(dom.window.document.querySelector(".name")!.textContent!, /<img src=x/);
+            const status = () => dom.window.document.querySelector<HTMLElement>('.heading [role="status"]')!;
+            const spinnerVisibility = () => dom.window.getComputedStyle(status().querySelector(".spinner")!).visibility;
+            assert.strictEqual(status().textContent, "Running / refreshing...");
+            assert.strictEqual(spinnerVisibility(), "visible");
+            // When VS Code focuses the newly opened webview, the selected row takes keyboard focus.
+            assert.strictEqual(dom.window.document.activeElement, dom.window.document.body);
+            dom.window.dispatchEvent(new dom.window.FocusEvent("focus"));
+            assert.strictEqual(dom.window.document.activeElement?.getAttribute("data-patch-id"), "+:patch");
+            assert.strictEqual(dom.window.document.activeElement?.hasAttribute("data-path"), false);
+            for (const section of ["I:", "W:"]) {
+                const header = dom.window.document.querySelector<HTMLTableRowElement>(`tr[data-patch-id="${section}"]:not(.file)`)!;
+                assert.strictEqual(header.querySelector("[aria-expanded]")?.getAttribute("aria-expanded"), "true");
+                assert.ok(dom.window.document.querySelector(`tr[data-patch-id="${section}"].file`));
+                assert.strictEqual(dom.window.getComputedStyle(header).height, "20px");
+            }
+            for (const element of ["#root", "table", "button"]) {
+                assert.match(dom.window.getComputedStyle(dom.window.document.querySelector(element)!).fontFamily, /monospace/);
+            }
+            assert.ok(dom.window.document.querySelector('tr[data-kind="R"]'));
+            assert.match(style.textContent!, /\.file\[data-kind=(?:"R"|R)\].*--vscode-gitDecoration-deletedResourceForeground/s);
+
+            const file = dom.window.document.querySelector<HTMLTableRowElement>('tr[data-path="file-a"]')!;
+            file.click();
+            await until(() => messages.some((message) => (message as { type: string }).type === "select"));
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "+:patch", path: "file-a", selectionVersion: 1 });
+            file.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.toggleExpand" });
+
+            for (const patch of state.rows) {
+                patch.files = [];
+            }
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr.empty").length === 3);
+            assert.deepStrictEqual(
+                [...dom.window.document.querySelectorAll("tr.empty .name")].map((cell) => cell.textContent),
+                ["No files", "No changes", "No changes"],
+            );
+            assert.strictEqual(dom.window.document.querySelectorAll("tr[data-row]").length, 3);
+            state.rows[1].expanded = false;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr.empty").length === 2);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="I:"] .expand')?.getAttribute("aria-expanded"), "false");
+
+            state.loading = false;
+            state.editing = { kind: "create" };
+            render();
+            await until(() => !!dom.window.document.querySelector(".composer"));
+            // The status slot stays in place when loading ends, so the layout does not shift.
+            assert.strictEqual(status().textContent, "");
+            assert.strictEqual(spinnerVisibility(), "hidden");
+            // The message is written in a text editor of VS Code, so the pane only has the buttons that finish it
+            const composer = dom.window.document.querySelector(".composer")!;
+            assert.strictEqual(composer.querySelector("textarea, input, [contenteditable]"), null);
+            assert.match(dom.window.getComputedStyle(composer.querySelector("button")!).fontFamily, /monospace/);
+            const button = (label: string) => [...composer.querySelectorAll("button")].find((element) => element.textContent === label)!;
+            button("Writing a commit message below").click();
+            assert.deepStrictEqual(messages.at(-1), { type: "showMessage" });
+            button("Commit").click();
+            assert.deepStrictEqual(messages.at(-1), { type: "submit" });
+            button("Cancel").click();
+            assert.deepStrictEqual(messages.at(-1), { type: "cancel" });
+            const row = dom.window.document.querySelector<HTMLTableRowElement>("tr[data-row].selected")!;
+            row.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
+            assert.deepStrictEqual(messages.at(-1), { type: "submit" });
+            row.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            assert.deepStrictEqual(messages.at(-1), { type: "cancel" });
+            state.editing = { kind: "edit" };
+            render();
+            await until(() => !!button("Update"));
+            assert.ok(button("Editing the commit message below"));
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("keeps newer cursor movement when an older loading snapshot arrives", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number }[] = [];
+        const focusCalls: Element[] = [];
+        const focus = dom.window.HTMLElement.prototype.focus;
+        dom.window.HTMLElement.prototype.focus = function (options) {
+            focusCalls.push(this);
+            focus.call(this, options);
+        };
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => undefined,
+                setState: () => undefined,
+            }),
+        });
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        const state: StGitViewState = {
+            branch: "feature/cursor-race",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch-a" },
+            selectionVersion: 0,
+            loading: true,
+            editing: null,
+            fileCounts: {},
+            rows: [
+                {
+                    id: "P:patch-a",
+                    kind: "+",
+                    symbol: "+",
+                    description: "Patch A",
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    files: ["file-a.ts", "file-b.ts", "file-c.ts"].map((name) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false })),
+                },
+            ],
+        };
+        const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        const navigate = (selectionVersion: number) =>
+            dom.window.dispatchEvent(
+                new dom.window.MessageEvent("message", {
+                    data: { type: "navigate", target: { patchId: "P:patch-a" }, selectionVersion },
+                }),
+            );
+        try {
+            dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
+            await until(() => messages.some((message) => message.type === "ready"));
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-path="file-a.ts"]'));
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            const file = dom.window.document.querySelector('tr[data-path="file-a.ts"]')!;
+            await until(() => file.getAttribute("aria-selected") === "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-a.ts", selectionVersion: 1 });
+
+            focusCalls.length = 0;
+            state.loading = false;
+            render();
+            await until(() => !dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(file.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            assert.strictEqual(focusCalls.length, 0, "background rendering must not refocus a surviving row");
+
+            state.selected = { patchId: "P:patch-a", path: "file-c.ts" };
+            state.selectionVersion = 100;
+            state.rows[0].description = "Updated patch";
+            state.rows[0].files[0].status = "Added";
+            render();
+            await until(() => file.textContent?.includes("Added") ?? false);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
+            assert.strictEqual(file.getAttribute("aria-selected"), "true", "even a newer snapshot is data, not navigation");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            assert.strictEqual(focusCalls.length, 0, "file and header metadata changes must not refocus surviving rows");
+            state.rows[0].files.reverse();
+            render();
+            await until(() => dom.window.document.querySelector("tr[data-path]") !== file);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
+            assert.strictEqual(file.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+            state.rows[0].files.reverse();
+            render();
+            await until(() => dom.window.document.querySelector("tr[data-path]") === file);
+
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            const lastFile = dom.window.document.querySelector('tr[data-path="file-c.ts"]')!;
+            await until(() => lastFile.getAttribute("aria-selected") === "true");
+            assert.strictEqual(dom.window.document.activeElement, lastFile);
+            assert.strictEqual(messages.at(-1)?.selectionVersion, 3);
+
+            state.selected = { patchId: "P:patch-a", path: "file-a.ts" };
+            state.selectionVersion = 1;
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(lastFile.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, lastFile);
+
+            state.selected = { patchId: "P:patch-a" };
+            state.selectionVersion = 3;
+            state.loading = false;
+            render();
+            navigate(3);
+            const header = dom.window.document.querySelector('tr[data-patch-id="P:patch-a"]')!;
+            await until(() => header.getAttribute("aria-selected") === "true");
+            assert.strictEqual(dom.window.document.activeElement, header);
+
+            state.selectionVersion = 40;
+            state.loading = true;
+            render();
+            navigate(40);
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            await until(() => file.getAttribute("aria-selected") === "true");
+            assert.strictEqual(messages.at(-1)?.selectionVersion, 41);
+
+            state.loading = false;
+            render();
+            await until(() => !dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(file.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, file);
+
+            state.selectionVersion = 41;
+            state.rows[0].files = [];
+            render();
+            await until(() => !!dom.window.document.querySelector("tr.empty"));
+            assert.strictEqual(header.getAttribute("aria-selected"), "true");
+            assert.strictEqual(dom.window.document.activeElement, header);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("mirrors local fallback, preserves control focus and supersedes deferred navigation", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number }[] = [];
+        const focusCalls: Element[] = [];
+        const focus = dom.window.HTMLElement.prototype.focus;
+        dom.window.HTMLElement.prototype.focus = function (options) {
+            focusCalls.push(this);
+            focus.call(this, options);
+        };
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => undefined,
+                setState: () => undefined,
+            }),
+        });
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const state: StGitViewState = {
+            branch: "feature/selection-ownership",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch-a", path: "missing.ts" },
+            selectionVersion: 7,
+            loading: false,
+            editing: null,
+            fileCounts: {},
+            rows: ["patch-a", "patch-b", "patch-c"].map((name, index) => ({
+                id: `P:${name}`,
+                kind: "+",
+                symbol: "+",
+                description: name,
+                expanded: true,
+                marked: false,
+                empty: false,
+                highlighted: false,
+                files: index === 0 ? ["file-a.ts", "file-b.ts", "file-c.ts"].map(file) : [],
+            })),
+        };
+        const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        const navigate = (target: StGitNavigation["target"], selectionVersion: number) =>
+            dom.window.dispatchEvent(
+                new dom.window.MessageEvent("message", {
+                    data: { type: "navigate", target, selectionVersion },
+                }),
+            );
+        const selected = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
+        try {
+            dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
+            await until(() => messages.some((message) => message.type === "ready"));
+            render();
+            await until(() => selected()?.dataset.path === "file-a.ts");
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-a.ts", selectionVersion: 7 });
+
+            dom.window.document.querySelector<HTMLTableRowElement>('tr[data-path="file-b.ts"]')!.click();
+            await until(() => selected()?.dataset.path === "file-b.ts");
+            focusCalls.length = 0;
+            state.rows[0].files.splice(1, 1);
+            render();
+            await until(() => selected()?.dataset.path === "file-c.ts");
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.deepStrictEqual(focusCalls, [selected()]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", path: "file-c.ts", selectionVersion: 8 });
+
+            const toolbar = dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Reload status"]')!;
+            toolbar.focus();
+            focusCalls.length = 0;
+            state.rows[0].files.pop();
+            render();
+            await until(() => selected()?.dataset.path === "file-a.ts");
+            assert.strictEqual(dom.window.document.activeElement, toolbar);
+            assert.strictEqual(focusCalls.length, 0);
+
+            state.rows.shift();
+            render();
+            await until(() => selected()?.dataset.patchId === "P:patch-b");
+            assert.strictEqual(selected()?.dataset.path, undefined);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-b", selectionVersion: 8 });
+            assert.strictEqual(dom.window.document.activeElement, toolbar);
+            assert.strictEqual(focusCalls.length, 0);
+
+            state.editing = { kind: "create" };
+            render();
+            await until(() => !!dom.window.document.querySelector(".composer"));
+            const commit = dom.window.document.querySelector<HTMLButtonElement>(".composer .primary")!;
+            commit.focus();
+            focusCalls.length = 0;
+            state.rows.shift();
+            render();
+            await until(() => selected()?.dataset.patchId === "P:patch-c");
+            assert.strictEqual(dom.window.document.activeElement, commit);
+            assert.strictEqual(focusCalls.length, 0);
+
+            // Finishing the message from the pane hands the keyboard back to the cursor
+            state.editing = null;
+            render();
+            await until(() => !dom.window.document.querySelector(".composer"));
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.deepStrictEqual(focusCalls, [selected()]);
+
+            navigate({ path: "later.ts" }, 8);
+            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Home" }));
+            assert.strictEqual(messages.at(-1)?.selectionVersion, 9);
+            focusCalls.length = 0;
+            state.rows[0].files.push(file("later.ts"));
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-path="later.ts"]'));
+            assert.strictEqual(selected()?.dataset.path, undefined, "new user movement cancels deferred navigation");
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.strictEqual(focusCalls.length, 0);
+
+            navigate({ path: "pending.ts" }, 9);
+            navigate({ patchId: "P:patch-c" }, 8);
+            state.rows[0].files.push(file("pending.ts"));
+            render();
+            await until(() => selected()?.dataset.path === "pending.ts");
+            assert.strictEqual(dom.window.document.activeElement, selected());
+            assert.deepStrictEqual(focusCalls, [selected()]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-c", path: "pending.ts", selectionVersion: 9 });
+
+            navigate({ patchId: "P:patch-c" }, 8);
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            assert.strictEqual(selected()?.dataset.path, "pending.ts", "late navigation cannot undo newer movement");
+
+            state.rows[0].files.pop();
+            render();
+            toolbar.focus();
+            focusCalls.length = 0;
+            await until(() => selected()?.dataset.path === "later.ts");
+            assert.strictEqual(dom.window.document.activeElement, toolbar, "focus moved after the snapshot must not be stolen at commit");
+            assert.strictEqual(focusCalls.length, 0);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("only renders changed sections, files, selections and page regions", async () => {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string }[] = [];
+        const renderedRows: string[] = [];
+        const renderedRegions: string[] = [];
+        const track = (create: typeof runtime.jsx) => (type: Parameters<typeof runtime.jsx>[0], props: Record<string, unknown>, key?: string) => {
+            if (type === "tr" && props["data-patch-id"]) {
+                renderedRows.push(`${props["data-patch-id"]}:${props["data-path"] ?? ""}`);
+            }
+            if (type === "header" || type === "thead" || type === "table") {
+                renderedRegions.push(type);
+            }
+            if (type === "div" && props.className === "composer") {
+                renderedRegions.push("composer");
+            }
+            return create(type, props, key);
+        };
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: { type: string }) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => undefined,
+                setState: () => undefined,
+            }),
+            require: (id: string) => {
+                assert.strictEqual(id, "react/jsx-runtime");
+                return { ...runtime, jsx: track(runtime.jsx), jsxs: track(runtime.jsxs) };
+            },
+        });
+        const script = buildSync({
+            absWorkingDir: path.resolve(__dirname, "../../.."),
+            entryPoints: ["src/webview/index.tsx"],
+            bundle: true,
+            format: "iife",
+            jsx: "automatic",
+            define: { "process.env.NODE_ENV": '"production"' },
+            external: ["react/jsx-runtime"],
+            loader: { ".css": "empty" },
+            write: false,
+        }).outputFiles[0].text;
+        try {
+            dom.window.eval(script);
+            await until(() => messages.some((message) => message.type === "ready"));
+            const state: StGitViewState = {
+                branch: "feature/incremental-rendering",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "+:patch-a" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                fileCounts: {},
+                rows: ["patch-a", "patch-b"].map((name) => ({
+                    id: `+:${name}`,
+                    kind: "+",
+                    symbol: "+",
+                    description: name,
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    files: [{ path: `${name}.ts`, name: `${name}.ts`, status: "Modified", kind: "M", highlighted: false }],
+                })),
+            };
+            const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 4);
+            const unrelated = dom.window.document.querySelector('tr[data-path="patch-b.ts"]');
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+
+            state.rows[0].expanded = false;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 3);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
+            assert.deepStrictEqual(renderedRegions, ["table"]);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
+
+            renderedRows.length = 0;
+            state.rows[0].expanded = true;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 4);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:", "+:patch-a:patch-a.ts"]);
+
+            renderedRows.length = 0;
+            state.rows[0].marked = true;
+            render();
+            await until(() => !!dom.window.document.querySelector('[aria-label="Unmark patch"]'));
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
+            dom.window.document.querySelector<HTMLButtonElement>('[aria-label="Unmark patch"]')!.click();
+            assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.unmarkPatch" });
+
+            renderedRows.length = 0;
+            state.rows[0].files[0].status = "Added";
+            render();
+            await until(() => dom.window.document.querySelector('tr[data-path="patch-a.ts"]')?.textContent?.endsWith("Added") ?? false);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:patch-a.ts"]);
+
+            renderedRows.length = 0;
+            unrelated!.dispatchEvent(new dom.window.MouseEvent("click", { bubbles: true }));
+            await until(() => unrelated!.getAttribute("aria-selected") === "true");
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:", "+:patch-b:patch-b.ts"]);
+            assert.strictEqual(dom.window.document.activeElement, unrelated);
+
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            state.selected = { patchId: "+:patch-b", path: "patch-b.ts" };
+            state.loading = true;
+            render();
+            await until(() => !!dom.window.document.querySelector(".loading.active"));
+            assert.deepStrictEqual(renderedRows, []);
+            assert.deepStrictEqual(renderedRegions, ["header"]);
+            assert.strictEqual(dom.window.document.activeElement, unrelated);
+
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            state.editing = { kind: "create" };
+            render();
+            await until(() => !!dom.window.document.querySelector(".composer"));
+            const composer = dom.window.document.querySelector(".composer");
+            assert.deepStrictEqual(renderedRows, []);
+            assert.deepStrictEqual(renderedRegions, ["composer"]);
+
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            state.rows[0].expanded = false;
+            render();
+            await until(() => dom.window.document.querySelectorAll("tr[data-row]").length === 3);
+            assert.deepStrictEqual(renderedRows, ["+:patch-a:"]);
+            assert.deepStrictEqual(renderedRegions, ["table"]);
+            assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
+            assert.strictEqual(dom.window.document.activeElement, unrelated);
+
+            renderedRows.length = 0;
+            state.rows.reverse();
+            render();
+            await until(() => dom.window.document.querySelector("tbody tr[data-row]")?.getAttribute("data-patch-id") === "+:patch-b");
+            assert.deepStrictEqual(renderedRows, []);
+            assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
+            assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
+
+            const stablePatch = { ...state.rows[0], id: "P:stable-patch", description: "Stable patch" };
+            state.rows.unshift(stablePatch);
+            render();
+            await until(() => !!dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'));
+            const patchHeader = dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"]');
+            const patchFile = dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file');
+            for (const [kind, section] of [
+                ["-", "popped"],
+                ["+", "applied"],
+            ]) {
+                renderedRows.length = 0;
+                stablePatch.kind = kind;
+                stablePatch.symbol = kind;
+                const others = state.rows.filter((row) => row.id !== stablePatch.id);
+                state.rows = kind === "-" ? [...others, stablePatch] : [stablePatch, ...others];
+                render();
+                await until(() => !!dom.window.document.querySelector(`tr[data-patch-id="P:stable-patch"].${section}`));
+                assert.deepStrictEqual(renderedRows, ["P:stable-patch:"]);
+                assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"]'), patchHeader);
+                assert.strictEqual(dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'), patchFile);
+                assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
+            }
+
+            // File counts arrive after the rows and are shown without rendering any row or page region again.
+            const fileCount = (patchId: string) => dom.window.document.querySelector(`tr[data-patch-id="${patchId}"]:not(.file)`)!.lastElementChild!.textContent;
+            renderedRows.length = 0;
+            renderedRegions.length = 0;
+            state.fileCounts = { "P:stable-patch": 3, "+:patch-a": 1 };
+            render();
+            await until(() => fileCount("P:stable-patch") === "3");
+            assert.strictEqual(fileCount("+:patch-a"), "1");
+            assert.strictEqual(fileCount("+:patch-b"), "");
+            assert.deepStrictEqual(renderedRows, []);
+            assert.deepStrictEqual(renderedRegions, []);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("scopes patch shortcuts to the webview outside commit editing, and submitting to the message editor", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const shortcuts: { key: string; command: string; when: string }[] = manifest.contributes.keybindings;
+        const inMessageEditor = (binding: (typeof shortcuts)[number]) => binding.when.includes("resourceScheme == stgit-message");
+        // The same keys as in the pane, but leaving them to the editor where it needs them
+        const messageShortcuts = Object.fromEntries(shortcuts.filter(inMessageEditor).map((binding) => [binding.key, binding]));
+        // Escape is not among them: vim needs it to leave insert mode and more
+        assert.deepStrictEqual(Object.keys(messageShortcuts), ["ctrl+enter", "ctrl+c ctrl+c"]);
+        assert.strictEqual(messageShortcuts["ctrl+enter"].command, "stgit.submitComment");
+        assert.strictEqual(messageShortcuts["ctrl+c ctrl+c"].command, "stgit.submitComment");
+        for (const binding of Object.values(messageShortcuts)) {
+            assert.match(binding.when, /^editorTextFocus && resourceScheme == stgit-message\b/);
+        }
+        // Ctrl+C still copies a selection
+        assert.match(messageShortcuts["ctrl+c ctrl+c"].when, /&& !editorHasSelection$/);
+        const patchShortcuts = shortcuts.filter((binding) => binding.command.startsWith("stgit.") && binding.command !== "stgit.open" && !inMessageEditor(binding));
+        assert.ok(patchShortcuts.length > 30);
+        assert.ok(!patchShortcuts.some((binding) => binding.key === "enter"));
+        for (const binding of patchShortcuts) {
+            assert.match(binding.when, /activeWebviewPanelId == stgit/);
+            assert.doesNotMatch(binding.when, /editorTextFocus|resourceScheme/);
+            assert.match(binding.when, /!inQuickOpen && !terminalFocus/);
+        }
+        assert.strictEqual(
+            patchShortcuts.find((binding) => binding.command === "stgit.submitComment")?.when,
+            "activeWebviewPanelId == stgit && stgitEditing && !inQuickOpen && !terminalFocus",
+        );
+    });
+
+    // Starts the compiled bundle the way VS Code does when it creates the webview again: only the saved state is carried over.
+    async function openWebview(saved: unknown) {
+        const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
+            url: "https://stgit.test/",
+            runScripts: "outside-only",
+            pretendToBeVisual: true,
+        });
+        const messages: { type: string; patchId?: string; path?: string; selectionVersion?: number; body?: string }[] = [];
+        const view = { saved, scrollY: 0 };
+        Object.defineProperty(dom.window, "scrollY", { get: () => view.scrollY });
+        Object.defineProperty(dom.window, "scrollTo", {
+            value: (_x: number, scrollY: number) => {
+                view.scrollY = scrollY;
+                dom.window.dispatchEvent(new dom.window.Event("scroll"));
+            },
+        });
+        Object.assign(dom.window, {
+            acquireVsCodeApi: () => ({
+                postMessage: (message: (typeof messages)[number]) => messages.push(JSON.parse(JSON.stringify(message))),
+                getState: () => view.saved,
+                setState: (state: unknown) => {
+                    view.saved = JSON.parse(JSON.stringify(state));
+                },
+            }),
+        });
+        dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
+        await until(() => messages.some((message) => message.type === "ready"));
+        const render = (state: StGitViewState) => {
+            dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
+        };
+        const selectedRow = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
+        return { dom, document: dom.window.document, messages, view, render, selectedRow };
+    }
+
+    test("a recreated webview restores the cursor, scroll position and commit message bar", async () => {
+        // Required<> keeps a newly added saved field from compiling until this scenario changes it and sees it restored.
+        const expected: Required<StGitWebviewState> = {
+            cursor: { selected: { patchId: "P:patch-b", path: "patch-b/second.ts" }, selectionVersion: 1 },
+            scrollY: 140,
+        };
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const host: StGitViewState = {
+            branch: "feature/recreation",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "I:" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            fileCounts: { "P:patch-a": 4, "P:patch-b": 2 },
+            rows: [
+                { ...row, id: "P:patch-a", description: "Patch A", expanded: false, marked: true },
+                { ...row, id: "P:patch-b", description: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
+                { ...row, id: "I:", kind: "I", symbol: "Index", description: "Index" },
+            ],
+        };
+        const webviews: Awaited<ReturnType<typeof openWebview>>[] = [];
+        const open = async (saved: unknown, state: StGitViewState) => {
+            const webview = await openWebview(saved);
+            webviews.push(webview);
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            return webview;
+        };
+        try {
+            const first = await open(undefined, host);
+            first.document.querySelector<HTMLTableRowElement>('tr[data-path="patch-b/second.ts"]')!.click();
+            first.dom.window.scrollTo(0, 140);
+            host.editing = { kind: "edit" };
+            first.render(host);
+            await until(() => !!first.document.querySelector(".composer"));
+            assert.deepStrictEqual(first.view.saved, expected);
+
+            // The extension host outlives the webview and remembers what it was told.
+            for (const message of first.messages) {
+                if (message.type === "select") {
+                    host.selected = { patchId: message.patchId!, path: message.path };
+                    host.selectionVersion = message.selectionVersion!;
+                }
+            }
+
+            const second = await open(first.view.saved, host);
+            assert.strictEqual(second.document.querySelector("table")!.outerHTML, first.document.querySelector("table")!.outerHTML);
+            assert.strictEqual(second.document.querySelector(".composer")!.outerHTML, first.document.querySelector(".composer")!.outerHTML);
+            assert.strictEqual(second.view.scrollY, 140);
+            // The live state is saved again after rendering, so a saved field that was not restored shows up here.
+            await until(() => second.view.saved !== first.view.saved);
+            assert.deepStrictEqual(second.view.saved, expected);
+            assert.ok(!second.messages.some((message) => message.type === "select"), "a host that knows the cursor needs no correction");
+
+            const missedByHost = await open(first.view.saved, { ...host, selected: { patchId: "I:" }, selectionVersion: 0 });
+            assert.strictEqual(missedByHost.selectedRow()?.dataset.path, "patch-b/second.ts");
+            assert.deepStrictEqual(missedByHost.messages.at(-1), { type: "select", patchId: "P:patch-b", path: "patch-b/second.ts", selectionVersion: 1 });
+
+            const movedByHost = await open(first.view.saved, { ...host, selected: { patchId: "I:" } });
+            assert.strictEqual(movedByHost.selectedRow()?.dataset.patchId, "I:", "the host's cursor wins unless the saved one is newer");
+            assert.ok(!movedByHost.messages.some((message) => message.type === "select"));
+        } finally {
+            webviews.forEach((webview) => webview.dom.window.close());
+        }
+    });
+
+    test("marks patches without a commit message or without changes", async () => {
+        const webview = await openWebview(undefined);
+        const row = { kind: "+", symbol: "+", expanded: false, marked: false, empty: false, highlighted: false, noMessage: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/messages",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:described" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:0123abc", kind: "H", symbol: "○", description: "", noMessage: true },
+                { ...row, id: "P:fix-typo", description: "", noMessage: true },
+                { ...row, id: "P:placeholder", description: "Not written yet", empty: true },
+                { ...row, id: "P:blank", description: "", noMessage: true, empty: true },
+                { ...row, id: "P:described", description: "Described patch" },
+            ],
+        };
+        const entry = (id: string) => webview.document.querySelector<HTMLTableRowElement>(`tr[data-patch-id="${id}"]`)!;
+        const tags = (id: string) => [...entry(id).querySelectorAll(".name .tag")].map((tag) => `${tag.className}: ${tag.textContent}`);
+        const text = (id: string) => entry(id).querySelector(".name")!.textContent;
+        try {
+            webview.render(state);
+            await until(() => webview.document.querySelectorAll("tr[data-row]").length === 5);
+            // Only the tag, without the patch name
+            assert.deepStrictEqual(tags("P:fix-typo"), ["tag no-message: no message"]);
+            assert.strictEqual(text("P:fix-typo"), "no message");
+            assert.strictEqual(entry("P:fix-typo").title, "No commit message");
+            assert.deepStrictEqual(tags("H:0123abc"), ["tag no-message: no message"]);
+            assert.deepStrictEqual(tags("P:placeholder"), ["tag empty: empty"]);
+            assert.strictEqual(text("P:placeholder"), "emptyNot written yet");
+            assert.strictEqual(entry("P:placeholder").title, "Not written yet (empty patch)");
+            assert.deepStrictEqual(tags("P:blank"), ["tag empty: empty", "tag no-message: no message"]);
+            assert.strictEqual(entry("P:blank").title, "No commit message (empty patch)");
+            assert.deepStrictEqual(tags("P:described"), []);
+            assert.strictEqual(entry("P:described").title, "Described patch");
+
+            // Giving the patch a message and changes redraws its row
+            state.rows[3] = { ...state.rows[3], description: "Fix a typo", noMessage: false, empty: false };
+            webview.render(state);
+            await until(() => text("P:blank") === "Fix a typo");
+            assert.deepStrictEqual(tags("P:blank"), []);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("PageDown and PageUp move the cursor by a page and scroll the page along with it", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, view, messages } = webview;
+        // jsdom has no layout: rows are 20px high in a window that fits five of them.
+        Object.defineProperty(dom.window, "innerHeight", { value: 100 });
+        Object.defineProperty(dom.window, "scrollBy", { value: (_x: number, y: number) => dom.window.scrollTo(0, view.scrollY + y) });
+        dom.window.HTMLTableRowElement.prototype.getBoundingClientRect = function () {
+            return { top: [...document.querySelectorAll("tr[data-row]")].indexOf(this) * 20 - view.scrollY, height: 20 } as DOMRect;
+        };
+        // Reports whether the webview handled the key itself instead of leaving it to the browser.
+        const press = (key: string, modifiers = {}) => !dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, cancelable: true, ...modifiers }));
+        const cursorAt = async (path: string | undefined, scrollY: number) => {
+            await until(() => webview.selectedRow()?.dataset.path === path);
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+            assert.strictEqual(view.scrollY, scrollY);
+        };
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        try {
+            webview.render({
+                branch: "feature/paging",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "W:" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                fileCounts: {},
+                rows: [
+                    {
+                        id: "W:",
+                        kind: "W",
+                        symbol: "Work Tree",
+                        description: "Work Tree",
+                        expanded: true,
+                        marked: false,
+                        empty: false,
+                        highlighted: false,
+                        files: Array.from({ length: 12 }, (_, index) => file(`file-${index + 1}`)),
+                    },
+                ],
+            });
+            await until(() => !!webview.selectedRow());
+
+            assert.strictEqual(press("PageDown"), true);
+            await cursorAt("file-4", 80);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "W:", path: "file-4", selectionVersion: 1 });
+            press("PageDown");
+            press("PageDown");
+            await cursorAt("file-12", 240);
+            press("PageDown");
+            await cursorAt("file-12", 240);
+            press("PageUp");
+            await cursorAt("file-8", 160);
+
+            assert.strictEqual(press("PageUp", { ctrlKey: true }), false, "Ctrl+PageUp is left to VS Code, which switches editor tabs");
+            await cursorAt("file-8", 160);
+
+            press("PageUp");
+            press("PageUp");
+            press("PageUp");
+            await cursorAt(undefined, 0);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("every piece of webview state is saved, kept by the host or deliberately transient", () => {
+        // How each state holder in App.tsx survives VS Code recreating the webview. New state fails this test until it is listed here;
+        // saved state must also be added to StGitWebviewState, which the recreation test above then refuses to compile without.
+        const survival = {
+            saved: ["selected", "selectedRef", "selectionVersion"],
+            host: ["state", "currentState"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation"],
+        };
+        const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
+        const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+        const found: string[] = [];
+        const visit = (node: ts.Node) => {
+            if (ts.isVariableDeclaration(node)) {
+                const hook = node.initializer && ts.isCallExpression(node.initializer) ? node.initializer.expression.getText() : "";
+                const reassigned = ts.isVariableStatement(node.parent.parent) && (node.parent.flags & ts.NodeFlags.Let) !== 0;
+                if (hook === "useState" || hook === "useRef" || reassigned) {
+                    found.push(ts.isArrayBindingPattern(node.name) ? node.name.elements[0].getText() : node.name.getText());
+                }
+            }
+            ts.forEachChild(node, visit);
+        };
+        visit(source);
+        assert.deepStrictEqual(found.sort(), Object.values(survival).flat().sort(), "decide how new webview state survives recreation and list it in this test");
+    });
+});
