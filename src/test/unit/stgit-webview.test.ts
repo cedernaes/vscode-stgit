@@ -237,6 +237,9 @@ suite("StGit webview", () => {
         };
         (dom.window as unknown as { acquireVsCodeApi: () => typeof webviewApi }).acquireVsCodeApi = () => webviewApi;
         dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        // jsdom gives a new document focus, but VS Code has yet to focus the newly opened webview.
+        let focused = false;
+        dom.window.document.hasFocus = () => focused;
         const script = readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8");
         try {
             dom.window.eval(script);
@@ -300,6 +303,7 @@ suite("StGit webview", () => {
             assert.strictEqual(spinnerVisibility(), "visible");
             // When VS Code focuses the newly opened webview, the selected row takes keyboard focus.
             assert.strictEqual(dom.window.document.activeElement, dom.window.document.body);
+            focused = true;
             dom.window.dispatchEvent(new dom.window.FocusEvent("focus"));
             assert.strictEqual(dom.window.document.activeElement?.getAttribute("data-patch-id"), "+:patch");
             assert.strictEqual(dom.window.document.activeElement?.hasAttribute("data-path"), false);
