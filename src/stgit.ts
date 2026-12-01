@@ -1499,6 +1499,14 @@ class StGitDoc {
         }
         this.reload();
     }
+    async commitPatch() {
+        await runAndReportErrors("stg", ["commit"]);
+        this.reload();
+    }
+    async uncommitPatch() {
+        await runAndReportErrors("stg", ["uncommit", "-n1"]);
+        this.reload();
+    }
     toggleShowingUnknownFiles() {
         this.unknownFilesVisible = !this.unknownFilesVisible;
         this.reloadWorkTree();
@@ -1625,6 +1633,8 @@ class StGitMode {
             cmd("openDiff", () => this.stgit?.openDiff()),
             cmd("setHistorySize", () => this.stgit?.setHistorySize()),
             cmd("commitOrUncommitPatches", () => this.stgit?.commitOrUncommitPatches()),
+            cmd("commitPatch", () => this.stgit?.commitPatch()),
+            cmd("uncommitPatch", () => this.stgit?.uncommitPatch()),
             cmd("revertChanges", () => this.stgit?.revertChanges()),
             cmd("undo", () => this.stgit?.undo()),
             cmd("hardUndo", () => this.stgit?.hardUndo()),

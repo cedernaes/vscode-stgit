@@ -329,6 +329,16 @@
                 "title": "Convert Patches to GIT Commits (or vice versa)"
             },
             {
+                "command": "stgit.commitPatch",
+                "category": "StGit",
+                "title": "Commit Bottom Patch"
+            },
+            {
+                "command": "stgit.uncommitPatch",
+                "category": "StGit",
+                "title": "Uncommit Git Commit"
+            },
+            {
                 "command": "stgit.toggleChanges",
                 "category": "StGit",
                 "title": "Move Changes Between Index and Work Tree"
@@ -531,7 +541,7 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
-                "key": "ctrl+c u",
+                "key": "ctrl+c shift+u",
                 "command": "stgit.selectUpstreamBranch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
@@ -568,6 +578,16 @@
             {
                 "key": "ctrl-c ctrl-c",
                 "command": "stgit.commitOrUncommitPatches",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+shift+.",
+                "command": "stgit.commitPatch",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+shift+,",
+                "command": "stgit.uncommitPatch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
