@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added keyboard shortcuts for committing and uncommitting patches (i.e. `stg commit` and `stg uncommit`) using the `ctrl+shift+.` and `ctrl+shift+,` keybindings.
+
 ## [2.0.0] - 2026-12-01
 
 ### Changed

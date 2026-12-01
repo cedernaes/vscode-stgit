@@ -1,4 +1,7 @@
 import * as assert from "assert";
+import { execFileSync } from "child_process";
+import * as fs from "fs/promises";
+import * as path from "path";
 
 // You can import and use all API from the 'vscode' module
 // as well as import your extension to test it
@@ -6,6 +9,7 @@ import * as vscode from "vscode";
 import { CommentDraft } from "../../comment-discard";
 import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
 import { RepoReader } from "../../repo-reader";
+import { RepositoryInfo } from "../../repo";
 import { correspondingLine } from "../../stage-selection";
 import { formatCommitDescription, History, StGitPatch, WorkTree } from "../../stgit";
 
@@ -329,6 +333,50 @@ suite("Extension Test Suite", () => {
         assert.ok(registered.includes("stgit.open"));
         assert.ok(registered.includes("stgit.refresh"));
         assert.ok(registered.includes("stgit.submitComment"));
+    });
+
+    test("Commits and uncommits one patch independently of the selected row", async function () {
+        this.timeout(30000);
+        const temporaryRoot = path.resolve(__dirname, "../../../.tmp");
+        await fs.mkdir(temporaryRoot, { recursive: true });
+        await fs.writeFile(path.join(temporaryRoot, ".gitignore"), "*\n", { flag: "wx" }).catch((error: NodeJS.ErrnoException) => {
+            if (error.code !== "EEXIST") {
+                throw error;
+            }
+        });
+        const dir = await fs.mkdtemp(path.join(temporaryRoot, "conversion-"));
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        const execute = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: dir, encoding: "utf8" }).trim();
+        try {
+            execute("git", "init", "-q");
+            execute("git", "config", "user.name", "Test");
+            execute("git", "config", "user.email", "test@example.org");
+            const file = path.join(dir, "file.txt");
+            await fs.writeFile(file, "base\n");
+            execute("git", "add", "file.txt");
+            execute("git", "commit", "-qm", "base");
+            execute("stg", "init");
+            for (const name of ["first", "second"]) {
+                execute("stg", "new", "-m", name, name);
+                await fs.appendFile(file, `${name}\n`);
+                execute("stg", "refresh");
+            }
+            const head = execute("git", "rev-parse", "HEAD");
+            await vscode.extensions.getExtension("cedernaes.stgit-revived")!.activate();
+            await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(file));
+            await vscode.commands.executeCommand("stgit.open");
+            await vscode.commands.executeCommand("stgit.commitPatch");
+            assert.strictEqual(execute("stg", "series", "--applied", "--noprefix"), "second");
+            assert.strictEqual(execute("git", "rev-parse", "HEAD"), head);
+            await vscode.commands.executeCommand("stgit.uncommitPatch");
+            assert.strictEqual(execute("stg", "series", "--applied", "--noprefix"), "first\nsecond");
+            assert.strictEqual(execute("git", "rev-parse", "HEAD"), head);
+        } finally {
+            await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+            await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+            RepositoryInfo.setSelectedRepo(previousRepo);
+            await fs.rm(dir, { recursive: true, force: true });
+        }
     });
 
     test("Keeps the cursor on its file when a redraw changes line counts", () => {
