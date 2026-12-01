@@ -2,7 +2,7 @@
 
 > A maintained fork of [srydh/vscode-stgit](https://github.com/srydh/vscode-stgit). This fork is a drop-in replacement.
 
-The main purpose of this extension is making it easy to modify, amend, reorder, squash or split commits during development with VSCode.
+The main purpose of this extension is to make it easy to modify, amend, reorder, squash or split commits during development with VSCode.
 
 This extension provides a frontend to StGit, which is an external command line tool for managing patch series in the form of Git commits. Refer to the [StGit homepage](https://stacked-git.github.io/) for more details about StGit.
 
@@ -11,12 +11,6 @@ The functionality of this extension is heavily inspired by a corresponding Emacs
 Install [StGit Revived](https://marketplace.visualstudio.com/items?itemName=cedernaes.stgit-revived) from the VS Code Marketplace.
 
 ## Features
-
-The StGit patch series is displayed as a table in a webview. Status symbols distinguish applied and popped patches as well as modified, added, deleted, and conflicted files. A loading indicator appears while StGit commands or status reads are running. StGit and Git operations are available through the existing keyboard shortcuts when the webview is focused.
-
-Use the arrow keys to select patches and files, Enter to expand a patch or open a file, and `m`/`u` to mark or unmark patches.
-
-Commit messages (`c` for a new patch, `e` to edit the selected one) are written in a text editor that opens under the StGit window, so your own editor setup, such as vim mode, works in it. It shows the same template as `stg new` and `stg edit`: the patch name, author and date above the message can be changed too, and lines starting with `#` are left out. Commit with `Ctrl-Enter`, `Ctrl-C Ctrl-C` or the Commit button, or save and close the editor. Close the editor without saving, or use the Cancel button, to cancel. Committing always closes the editor: as with `stg new`, an empty message creates no patch, while an existing patch may be given an empty message. Should StGit fail, the error offers to edit the message again. The editor stays under the StGit window: when it is moved elsewhere or covered by another tab, it is put back.
 
 The extension also provides an Emacs-like diff mode, which among other things allows individual hunks to be applied, staged or split into smaller hunks.
 
