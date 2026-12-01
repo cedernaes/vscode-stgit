@@ -49,3 +49,9 @@ Closing the StGit tab while editing a commit message closes the message editor a
 ## Release Notes
 
 The latest release notes are available [here](https://github.com/cedernaes/vscode-stgit/blob/main/CHANGELOG.md).
+
+## License
+
+StGit Revived is licensed under the [GNU General Public License, version 3 or later](LICENSE.txt).
+
+It is a fork of [srydh/vscode-stgit](https://github.com/srydh/vscode-stgit) by Samuel Rydh, taken at upstream commit [`bddfe6a`](https://github.com/srydh/vscode-stgit/commit/bddfe6a70446437b60ba54e5a81ce449ceed7853). The code up to that commit is also licensed under the original [BSD 2-Clause license](LICENSE-BSD-2-Clause.txt). Changes made since the fork are licensed only under the GPL.

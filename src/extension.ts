@@ -1,5 +1,6 @@
 // Copyright (C) 2022-2023, Samuel Rydh <samuelrydh@gmail.com>
-// This code is licensed under the BSD 2-Clause license.
+// Copyright (C) 2026, Erasmus Cedernaes
+// SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
 
 import * as vscode from "vscode";
 import { window } from "vscode";
