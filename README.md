@@ -48,7 +48,7 @@ Starting any Extension Development Host debug configuration builds both the exte
 
 ## Known Issues
 
-Vim extensions may intercept some StGit keyboard shortcuts in the webview. Closing the StGit tab while editing a commit message closes the message editor and discards the message; cancel the message before closing to get a confirmation.
+Closing the StGit tab while editing a commit message closes the message editor and discards the message; cancel the message before closing to get a confirmation.
 
 ## Release Notes
 
