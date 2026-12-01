@@ -541,7 +541,7 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
-                "key": "ctrl+c shift+u",
+                "key": "ctrl+c u",
                 "command": "stgit.selectUpstreamBranch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
