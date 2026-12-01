@@ -5,11 +5,6 @@ All notable changes to this extension are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-This extension is a fork of `samuelrydh.stgit`, which was released up to version
-0.9.10 from [srydh/vscode-stgit](https://github.com/srydh/vscode-stgit)
-repository. Changes up to that version are documented in its
-[changelog](https://github.com/srydh/vscode-stgit/blob/main/CHANGELOG.md).
-
 ## [Unreleased]
 
 ### Changed
@@ -94,4 +89,7 @@ repository. Changes up to that version are documented in its
 
 ## [Previous releases]
 
-See https://github.com/srydh/vscode-stgit for previous releases.
+This extension is a fork of `samuelrydh.stgit`, which was released up to version
+0.9.10 from [srydh/vscode-stgit](https://github.com/srydh/vscode-stgit)
+repository. Changes up to that version are documented in its
+[changelog](https://github.com/srydh/vscode-stgit/blob/main/CHANGELOG.md).
