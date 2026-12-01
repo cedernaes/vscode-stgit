@@ -125,8 +125,9 @@ th:first-child {
 th:nth-child(2) {
     width: 92px;
 }
+/* Fits the longer file statuses, "Rename 100%" and "Modified +x" */
 th:nth-child(4) {
-    width: 85px;
+    width: 100px;
 }
 td {
     padding: 1px 6px;
