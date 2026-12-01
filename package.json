@@ -711,6 +711,7 @@
         "test:unit": "npm run compile && mocha --ui tdd \"out/test/unit/**/*.test.js\" && npm run test:grammar",
         "test:grammar": "vscode-tmgrammar-test 'src/test/syntax/*.test.stgit'",
         "release": "npm run compile && node ./out/release.js",
+        "screenshot": "npm run compile && node ./out/docs/screenshot/capture.js",
         "package": "vsce package",
         "publish": "vsce publish"
     },
