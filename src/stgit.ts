@@ -281,7 +281,8 @@ export function formatCommitDescription(description: string, commitMessage: stri
 
 export class StGitPatch extends Patch {
     static fromSeries(line: string, commitMessage: string, reader: RepoReader): Patch {
-        const empty = line[0] === "0";
+        // `stg series --empty` marks an empty patch with 0 according to its help, but StGit 2.5 marks it with *
+        const empty = line[0] !== " ";
         const kind = line[1] === "-" ? "-" : "+";
         const symbol = line[1] as "+" | "-" | ">";
         const sha = line.slice(3, 43);

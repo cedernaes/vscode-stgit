@@ -90,6 +90,21 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(unnamed.label, "renamed");
     });
 
+    test("Recognizes empty patches by the marker of any StGit version", () => {
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
+            },
+        );
+        // StGit 2.5 marks an empty patch with *, where its help and older versions use 0
+        for (const marker of ["*", "0"]) {
+            assert.strictEqual(StGitPatch.fromSeries(`${marker}+ ${"a".repeat(40)} empty # Empty`, "Empty\n", reader).empty, true, marker);
+        }
+        assert.strictEqual(StGitPatch.fromSeries(` + ${"a".repeat(40)} full # Full`, "Full\n", reader).empty, false);
+    });
+
     test("Keeps patch row identity stable across applied, popped and refreshed series entries", () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
