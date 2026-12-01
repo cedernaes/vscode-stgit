@@ -16,6 +16,8 @@ The extension also provides an Emacs-like diff mode, which among other things al
 
 While the StGit window is open, it follows the repository of the active file, including files in submodules.
 
+![Example](images/example.png)
+
 > [!TIP]
 >
 > To enter StGit, press `Ctrl-C Ctrl-I` or run the "`StGit: Open...`"
