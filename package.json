@@ -67,7 +67,7 @@
                         "rightmost"
                     ],
                     "enumDescriptions": [
-                        "Open in the active editor group (default behavior).",
+                        "Open in the active editor group.",
                         "Open in the first editor group.",
                         "Open in the second editor group.",
                         "Open in the third editor group.",
@@ -79,9 +79,9 @@
                         "Open in the ninth editor group.",
                         "Open beside the active editor group.",
                         "Open in the leftmost existing editor group.",
-                        "Open in the rightmost existing editor group."
+                        "Open in the rightmost existing editor group (default behavior)."
                     ],
-                    "default": "current",
+                    "default": "rightmost",
                     "description": "Placement of a new StGit pane. If the selected group does not exist, the pane opens in the next available group. An existing pane is always reused and focused."
                 }
             }

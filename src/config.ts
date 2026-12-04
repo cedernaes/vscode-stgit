@@ -13,7 +13,7 @@ class StGitConfig {
     gitExecutable = "git";
     stgitExecutable = "stg";
     showUnknownFiles = false;
-    openLocation: "current" | "group1" | "group2" | "group3" | "group4" | "group5" | "group6" | "group7" | "group8" | "group9" | "beside" | "leftmost" | "rightmost" = "current";
+    openLocation: "current" | "group1" | "group2" | "group3" | "group4" | "group5" | "group6" | "group7" | "group8" | "group9" | "beside" | "leftmost" | "rightmost" = "rightmost";
 
     private readonly configChanged = new vscode.EventEmitter<void>();
 
@@ -44,7 +44,7 @@ class StGitConfig {
         this.gitExecutable = config.get("gitExecutable") ?? "git";
         this.stgitExecutable = config.get("stgitExecutable") ?? "stg";
         this.showUnknownFiles = config.get("showUnknownFiles", false);
-        this.openLocation = config.get("openLocation", "current");
+        this.openLocation = config.get("openLocation", "rightmost");
     }
 
     private trackStGitVersion() {
