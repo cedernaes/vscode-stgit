@@ -48,6 +48,41 @@
                     "type": "string",
                     "default": "git",
                     "description": "Path to Git binary (git)"
+                },
+                "stgit.openLocation": {
+                    "type": "string",
+                    "enum": [
+                        "current",
+                        "group1",
+                        "group2",
+                        "group3",
+                        "group4",
+                        "group5",
+                        "group6",
+                        "group7",
+                        "group8",
+                        "group9",
+                        "beside",
+                        "leftmost",
+                        "rightmost"
+                    ],
+                    "enumDescriptions": [
+                        "Open in the active editor group (default behavior).",
+                        "Open in the first editor group.",
+                        "Open in the second editor group.",
+                        "Open in the third editor group.",
+                        "Open in the fourth editor group.",
+                        "Open in the fifth editor group.",
+                        "Open in the sixth editor group.",
+                        "Open in the seventh editor group.",
+                        "Open in the eighth editor group.",
+                        "Open in the ninth editor group.",
+                        "Open beside the active editor group.",
+                        "Open in the leftmost existing editor group.",
+                        "Open in the rightmost existing editor group."
+                    ],
+                    "default": "current",
+                    "description": "Placement of a new StGit pane. If the selected group does not exist, the pane opens in the next available group. An existing pane is always reused and focused."
                 }
             }
         },
