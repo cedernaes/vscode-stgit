@@ -1684,7 +1684,24 @@ class StGitMode {
             RepositoryInfo.setSelectedRepo(repo);
             const assetRoot = vscode.Uri.joinPath(this.context.extensionUri, "out", "webview");
             this.focusWhenReady = true;
-            const panel = window.createWebviewPanel("stgit", "StGit", vscode.ViewColumn.Active, {
+            const columns = {
+                current: vscode.ViewColumn.Active,
+                group1: vscode.ViewColumn.One,
+                group2: vscode.ViewColumn.Two,
+                group3: vscode.ViewColumn.Three,
+                group4: vscode.ViewColumn.Four,
+                group5: vscode.ViewColumn.Five,
+                group6: vscode.ViewColumn.Six,
+                group7: vscode.ViewColumn.Seven,
+                group8: vscode.ViewColumn.Eight,
+                group9: vscode.ViewColumn.Nine,
+                beside: vscode.ViewColumn.Beside,
+                leftmost: vscode.ViewColumn.One,
+            };
+            const location = getStGitConfig().openLocation;
+            const rightmostColumn = window.tabGroups.all.reduce((rightmost, group) => (group.viewColumn > rightmost ? group.viewColumn : rightmost), vscode.ViewColumn.One);
+            const viewColumn = location === "rightmost" ? rightmostColumn : columns[location];
+            const panel = window.createWebviewPanel("stgit", "StGit", viewColumn, {
                 enableScripts: true,
                 localResourceRoots: [assetRoot],
             });

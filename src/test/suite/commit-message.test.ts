@@ -131,4 +131,47 @@ suite("Writing commit messages", function () {
         assert.doesNotMatch(run("stg", "series"), /never-saved/);
         assert.strictEqual(topSubject(), "Saved and closed");
     });
+
+    test("opens in the configured group and refocuses an existing pane in place", async () => {
+        const config = vscode.workspace.getConfiguration("stgit");
+        const previous = config.inspect<string>("openLocation")?.globalValue;
+        const file = vscode.Uri.file(path.join(dir, "file.txt"));
+        const paneTabs = () => allTabs().filter((tab) => tab.input instanceof vscode.TabInputWebview && tab.label === "StGit");
+        try {
+            for (const [location, expected, groups] of [
+                [undefined, 2, 2],
+                ["current", 2, 2],
+                ["group1", 1, 2],
+                ["group2", 2, 2],
+                ["group3", 3, 3],
+                ["group4", 4, 4],
+                ["group5", 5, 5],
+                ["group6", 6, 6],
+                ["group7", 7, 7],
+                ["group8", 8, 8],
+                ["group9", 9, 9],
+                ["group4", 3, 2],
+                ["beside", 3, 2],
+                ["leftmost", 1, 2],
+                ["rightmost", 2, 2],
+            ] as const) {
+                await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+                await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: Array.from({ length: groups }, () => ({})) });
+                await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.Two, preview: false });
+                await config.update("openLocation", location, vscode.ConfigurationTarget.Global);
+                await vscode.commands.executeCommand("stgit.open");
+                await until(`${location} pane opens`, () => paneTabs().length === 1);
+                assert.strictEqual(paneTabs()[0].group.viewColumn, expected, location);
+
+                await config.update("openLocation", "group1", vscode.ConfigurationTarget.Global);
+                await vscode.window.showTextDocument(file, { viewColumn: vscode.ViewColumn.One, preview: false });
+                await vscode.commands.executeCommand("stgit.open");
+                await until(`${location} pane is focused`, () => paneTabs()[0]?.isActive);
+                assert.strictEqual(paneTabs().length, 1, location);
+                assert.strictEqual(paneTabs()[0].group.viewColumn, expected, location);
+            }
+        } finally {
+            await config.update("openLocation", previous, vscode.ConfigurationTarget.Global);
+        }
+    });
 });
