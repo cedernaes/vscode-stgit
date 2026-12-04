@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added a setting `stgit.openLocation` to control the placement of the StGit pane when opening a new one. The possible values are `current`, `group1` through `group9`, `beside`, `leftmost`, and `rightmost`.
 
+### Changed
+
+- Changed the StGit pane to open in the rightmost existing editor group by default (reverting to the behavior before switching to the web view, i.e. behavior before v2.0.0).
+
 ## [2.1.0] - 2026-12-01
 
 ### Added
