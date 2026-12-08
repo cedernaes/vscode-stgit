@@ -1047,6 +1047,20 @@ suite("StGit webview", () => {
     test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
+        const style = document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        document.head.append(style);
+        const selectionBackground = "rgb(5, 40, 90)";
+        document.documentElement.style.setProperty("--vscode-list-activeSelectionBackground", selectionBackground);
+        document.documentElement.style.setProperty("--vscode-focusBorder", "#93c5fd");
+        const outlinedPatches = () =>
+            [...document.querySelectorAll("tbody")]
+                .filter((section) => dom.window.getComputedStyle(section).outline.includes("solid"))
+                .map((section) => section.querySelector("tr")?.dataset.patchId);
+        const selectedBackgroundRows = () =>
+            [...document.querySelectorAll<HTMLTableRowElement>("tbody tr")]
+                .filter((row) => dom.window.getComputedStyle(row).backgroundColor === selectionBackground)
+                .map((row) => row.dataset.path ?? row.dataset.patchId);
         const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
         const row = { symbol: "", description: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const state: StGitViewState = {
@@ -1085,6 +1099,8 @@ suite("StGit webview", () => {
             assert.strictEqual(pressKey(dom, " ", { repeat: true }), true);
             assert.strictEqual(messages.length, beforeExpand + 1, "holding Space must not undo expansion");
             await cursorAt("P:patch");
+            assert.deepStrictEqual(outlinedPatches(), ["P:patch"]);
+            assert.deepStrictEqual(selectedBackgroundRows(), ["P:patch"]);
 
             pressKey(dom, "ArrowDown");
             await cursorAt("I:");
@@ -1097,6 +1113,8 @@ suite("StGit webview", () => {
 
             pressKey(dom, "ArrowRight");
             await cursorAt("P:patch", "shared.ts");
+            assert.deepStrictEqual(outlinedPatches(), []);
+            assert.deepStrictEqual(selectedBackgroundRows(), ["shared.ts"]);
             pressKey(dom, "j");
             await cursorAt("P:patch", "other.ts");
             pressKey(dom, "k");
@@ -1116,6 +1134,7 @@ suite("StGit webview", () => {
             webview.navigate({ patchId: "P:patch" }, leave.selectionVersion!);
             webview.finishFileMotion(leave.selectionVersion!);
             await cursorAt("P:patch");
+            assert.deepStrictEqual(outlinedPatches(), ["P:patch"]);
             pressKey(dom, "ArrowLeft");
             assert.strictEqual(messages.length, beforeFileKeys + 2, "Left on a heading must not collapse it");
             assert.strictEqual(pressKey(dom, " "), true);
@@ -1124,6 +1143,7 @@ suite("StGit webview", () => {
             state.rows[1].expanded = false;
             webview.render(state);
             await until(() => !document.querySelector('tr[data-patch-id="P:patch"][data-path]'));
+            assert.deepStrictEqual(outlinedPatches(), []);
             pressKey(dom, "End");
             await cursorAt("W:");
 

@@ -443,7 +443,7 @@ function FileCount({ patchId }: { patchId: string }) {
 const PatchSection = memo(function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
     const isSelected = !!selected && selected.path === undefined && !selected.emptyList;
     return (
-        <tbody>
+        <tbody className={isSelected && patch.expanded ? "patch-selected" : undefined}>
             <PatchRow patch={patch} isSelected={isSelected} choose={choose} />
             {patch.expanded &&
                 (patch.files.length ? (
