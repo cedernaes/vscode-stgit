@@ -18,7 +18,7 @@ import { RepositoryInfo } from "./repo";
 import { RepoDisplayLoads, RepoReader } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
-import { StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import { isStGitSelection, StGitFileMotion, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
 import { run, runAndReportErrors, runCommand } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
@@ -147,7 +147,7 @@ export class Delta {
 }
 
 abstract class Patch {
-    protected expanded = false;
+    protected expanded: false | "kept" | "temporary" = false;
     marked = false;
     deltas: Delta[] = [];
     protected sha: string | null = null;
@@ -178,7 +178,7 @@ abstract class Patch {
     }
 
     get isExpanded(): boolean {
-        return this.expanded;
+        return this.expanded !== false;
     }
 
     get statusSymbol(): string {
@@ -264,11 +264,21 @@ abstract class Patch {
 
     // The state changes at once, so that a reload in between cannot lose it; the promise settles when the files are known
     async toggleExpanded() {
-        this.expanded = !this.expanded;
+        this.expanded = this.expanded ? false : "kept";
         await this.fetchDetails().catch((error) => {
             this.expanded = false;
             throw error;
         });
+    }
+
+    enterFileList() {
+        this.expanded = this.expanded ? "kept" : "temporary";
+    }
+
+    leaveFileList() {
+        if (this.expanded === "temporary") {
+            this.expanded = false;
+        }
     }
 }
 
@@ -307,7 +317,7 @@ export class WorkTree extends Patch {
         private readonly unknownFilesVisible: boolean,
     ) {
         super(reader, `Work Tree${unknownFilesVisible ? " [+untracked]" : ""}`, "", "W", false);
-        this.expanded = true;
+        this.expanded = "kept";
     }
     private async fetchUnknownFiles(): Promise<string> {
         if (!this.unknownFilesVisible) {
@@ -335,7 +345,7 @@ export class WorkTree extends Patch {
 class Index extends Patch {
     constructor(reader: RepoReader) {
         super(reader, "Index", "", "I", false);
-        this.expanded = true;
+        this.expanded = "kept";
     }
     protected async doFetchDetails(): Promise<void> {
         const tree = await this.reader.run("git", ["diff-index", ...RENAMEOPTS, "-z", "--cached", "HEAD"]);
@@ -457,7 +467,7 @@ class StGitDoc {
     private popped: Patch[] = [];
     private index: Patch;
     private workTree: Patch;
-    private selectedRow: { patchId: string; path?: string } = { patchId: "I:" };
+    private selectedRow: StGitViewState["selected"] = { patchId: "I:" };
     private selectionVersion = 0;
     private needRepair = false;
     private stgMissing = false;
@@ -492,7 +502,7 @@ class StGitDoc {
         public panel: vscode.WebviewPanel,
         public repo: RepositoryInfo,
         public notifyDirty: () => void,
-        private readonly navigate: (target: StGitNavigation["target"], selectionVersion: number) => void,
+        private readonly navigate: (target: StGitNavigation["target"], selectionVersion: number, reveal?: boolean) => void,
     ) {
         this.displayLoads = new RepoDisplayLoads(
             repo,
@@ -551,16 +561,23 @@ class StGitDoc {
         return [...this.history, ...this.applied, this.index, this.workTree, ...this.popped];
     }
 
-    selectRow(patchId: string, path: string | undefined, selectionVersion: number) {
+    selectRow({ patchId, path, emptyList }: StGitViewState["selected"], selectionVersion: number) {
         if (selectionVersion < this.selectionVersion) {
             return;
         }
         this.selectionVersion = selectionVersion;
-        if (!this.patches.some((patch) => patch.rowId === patchId && (path === undefined || patch.deltas.some((delta) => delta.path === path)))) {
+        const patch = this.patches.find((patch) => patch.rowId === patchId);
+        if (!patch || (emptyList ? !patch.isExpanded || patch.deltas.length !== 0 : path !== undefined && !patch.deltas.some((delta) => delta.path === path))) {
             this.notifyDirty();
             return;
         }
-        this.selectedRow = { patchId, path };
+        const previous = this.selectedRow;
+        const wasInFileList = previous.patchId === patchId && (previous.path !== undefined || previous.emptyList);
+        if ((path !== undefined || emptyList) && !wasInFileList && patch.isExpanded) {
+            // A webview selection can enter an already open list without a host navigation request.
+            patch.enterFileList();
+        }
+        this.selectedRow = emptyList ? { patchId, emptyList } : { patchId, path };
     }
 
     get viewState(): StGitViewState {
@@ -1327,6 +1344,58 @@ class StGitDoc {
         }
         this.moveCursorToNextPatch();
     }
+    async setPatchExpanded(patchId: string, expanded: boolean) {
+        const patch = this.patches.find((patch) => patch.rowId === patchId);
+        if (!patch) {
+            this.notifyDirty();
+        } else if (patch.isExpanded !== expanded) {
+            try {
+                await patch.toggleExpanded();
+            } finally {
+                this.notifyDirty();
+            }
+        }
+    }
+    async navigateFiles(patchId: string, motion: StGitFileMotion, selectionVersion: number) {
+        if (selectionVersion < this.selectionVersion || this.selectedRow.patchId !== patchId) {
+            return;
+        }
+        this.selectionVersion = selectionVersion;
+        const rows = this.patches;
+        const index = rows.findIndex((patch) => patch.rowId === patchId);
+        const step = motion === "next" ? 1 : motion === "previous" ? -1 : 0;
+        let destination = index === -1 ? undefined : rows[index + step];
+        if (!destination) {
+            return;
+        }
+        const repo = this.repo;
+        const destinationId = destination.rowId;
+        if (motion !== "leave") {
+            for (;;) {
+                await destination.fetchDetails();
+                if (this.disposed || repo !== this.repo || selectionVersion !== this.selectionVersion || this.selectedRow.patchId !== patchId) {
+                    return;
+                }
+                // A concurrent refresh may have replaced the row while its files were being read.
+                const shown = this.patches.find((patch) => patch.rowId === destinationId);
+                if (!shown) {
+                    return;
+                }
+                if (shown === destination) {
+                    break;
+                }
+                destination = shown;
+            }
+            destination.enterFileList();
+        }
+        if (motion !== "enter") {
+            this.curPatch?.leaveFileList();
+        }
+        const file = motion === "previous" ? destination.deltas.at(-1) : destination.deltas[0];
+        this.selectedRow = motion === "leave" ? { patchId: destinationId } : file ? { patchId: destinationId, path: file.path } : { patchId: destinationId, emptyList: true };
+        this.navigate(this.selectedRow, selectionVersion, true);
+        this.notifyDirty();
+    }
     async toggleExpand() {
         const patch = this.curPatch;
         const delta = this.curChange;
@@ -1347,8 +1416,7 @@ class StGitDoc {
                 });
             }
         } else if (patch) {
-            await patch.toggleExpanded();
-            this.notifyDirty();
+            await this.setPatchExpanded(patch.rowId, !patch.isExpanded);
         }
     }
     async navigateToSubmodule(submodulePath: string) {
@@ -1713,9 +1781,10 @@ class StGitMode {
                         void panel.webview.postMessage({ type: "render", state: this.stgit.viewState });
                     }
                 },
-                (target, selectionVersion) => {
+                (target, selectionVersion, reveal) => {
                     if (this.stgit?.panel === panel) {
-                        void panel.webview.postMessage({ type: "navigate", target, selectionVersion });
+                        const message: StGitNavigation = { type: "navigate", target, selectionVersion, reveal };
+                        void panel.webview.postMessage(message);
                     }
                 },
             );
@@ -1763,15 +1832,38 @@ class StGitMode {
                 // In the current column: the panel's viewColumn is out of date once groups before it come or go
                 panel.reveal(undefined, false);
             }
-        } else if (
-            message.type === "select" &&
-            typeof message.patchId === "string" &&
-            (message.path === undefined || typeof message.path === "string") &&
-            typeof message.selectionVersion === "number" &&
-            Number.isSafeInteger(message.selectionVersion) &&
-            message.selectionVersion >= 0
-        ) {
-            doc.selectRow(message.patchId, message.path as string | undefined, message.selectionVersion);
+        } else if (message.type === "select") {
+            const { selectionVersion } = message;
+            if (!isStGitSelection(message) || typeof selectionVersion !== "number" || !Number.isSafeInteger(selectionVersion) || selectionVersion < 0) {
+                log("StGit ignored an invalid row selection");
+                return;
+            }
+            doc.selectRow(message, selectionVersion);
+        } else if (message.type === "setExpanded" && typeof message.patchId === "string" && typeof message.expanded === "boolean") {
+            await doc.setPatchExpanded(message.patchId, message.expanded).catch((error) => {
+                void window.showErrorMessage(`StGit could not ${message.expanded ? "expand" : "collapse"} the row: ${error}`);
+            });
+        } else if (message.type === "fileMotion") {
+            const { patchId, motion, selectionVersion } = message;
+            if (
+                typeof patchId !== "string" ||
+                (motion !== "enter" && motion !== "leave" && motion !== "next" && motion !== "previous") ||
+                typeof selectionVersion !== "number" ||
+                !Number.isSafeInteger(selectionVersion) ||
+                selectionVersion < 0
+            ) {
+                log("StGit ignored an invalid file navigation request");
+                return;
+            }
+            try {
+                await doc.navigateFiles(patchId, motion, selectionVersion);
+            } catch (error) {
+                void window.showErrorMessage(`StGit could not navigate to the file list: ${error}`);
+            } finally {
+                if (this.stgit === doc && doc.panel === panel) {
+                    void panel.webview.postMessage({ type: "fileMotionFinished", selectionVersion });
+                }
+            }
         } else if (message.type === "submit") {
             await doc.runMutation(() => doc.submitComment());
         } else if (message.type === "showMessage") {

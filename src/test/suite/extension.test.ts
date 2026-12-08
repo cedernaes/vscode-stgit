@@ -251,6 +251,31 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(redrawn, 1);
     });
 
+    test("Leaving a file list closes it only if entering it expanded the row, even after reload", async () => {
+        const reader = new RepoReader({ topLevelDir: "/repo" }, { run: async () => "", runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }) });
+        const series = (sha: string) => StGitPatch.fromSeries(` > ${sha.repeat(40)} patch # Patch subject`, "Patch subject\n", reader);
+        const shown = series("a");
+        shown.enterFileList();
+        const reloaded = series("b");
+        reloaded.inherit(shown, () => undefined);
+        assert.strictEqual(reloaded.isExpanded, true);
+        reloaded.leaveFileList();
+        assert.strictEqual(reloaded.isExpanded, false);
+
+        reloaded.enterFileList();
+        reloaded.enterFileList(); // Re-enter after clicking another row without collapsing this one.
+        const refreshed = series("c");
+        refreshed.inherit(reloaded, () => undefined);
+        refreshed.leaveFileList();
+        assert.strictEqual(refreshed.isExpanded, true);
+
+        await refreshed.toggleExpanded();
+        await refreshed.toggleExpanded();
+        refreshed.enterFileList();
+        refreshed.leaveFileList();
+        assert.strictEqual(refreshed.isExpanded, true);
+    });
+
     test("A row takes the files of a commit that was read before from the cache, without waiting", async () => {
         const reads: string[] = [];
         const reader = new RepoReader(

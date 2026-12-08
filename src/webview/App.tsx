@@ -1,13 +1,19 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
-import type { StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
+import type { StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
 
 type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
 type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
 type ExtensionMessage =
-    { type: "ready" | "cancel" | "submit" | "showMessage" } | { type: "select"; patchId: string; path?: string; selectionVersion: number } | { type: "command"; command: string };
+    | { type: "ready" | "cancel" | "submit" | "showMessage" }
+    | ({ type: "select"; selectionVersion: number } & Selection)
+    | { type: "setExpanded"; patchId: string; expanded: boolean }
+    | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
+    | { type: "command"; command: string };
+
+type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation | { type: "fileMotionFinished"; selectionVersion: number };
 
 declare function acquireVsCodeApi(): {
     postMessage(message: ExtensionMessage): void;
@@ -23,7 +29,29 @@ const noFileCounts: StGitViewState["fileCounts"] = {};
 const FileCounts = createContext(noFileCounts);
 
 function matchesSelection(row: HTMLTableRowElement, selection: Selection): boolean {
-    return row.dataset.patchId === selection.patchId && row.dataset.path === selection.path;
+    return row.dataset.patchId === selection.patchId && row.dataset.path === selection.path && (row.dataset.emptyList === "true") === !!selection.emptyList;
+}
+
+function sameSelection(a: Selection, b: Selection): boolean {
+    return a.patchId === b.patchId && a.path === b.path && a.emptyList === b.emptyList;
+}
+
+function isFileLevelRow(row: HTMLTableRowElement): boolean {
+    return row.dataset.path !== undefined || row.dataset.emptyList === "true";
+}
+
+function pageTarget(rows: HTMLTableRowElement[], current: number, step: number): HTMLTableRowElement {
+    const from = rows[current];
+    const { top, height } = from.getBoundingClientRect();
+    const distance = Math.max(height, window.innerHeight - height);
+    // Expanded files can put the next top-level row more than a screen away. Still advance to it.
+    for (let index = current + step; rows[index]; index += step) {
+        const farther = rows[index + step];
+        if (!farther || Math.abs(farther.getBoundingClientRect().top - top) > distance) {
+            return rows[index];
+        }
+    }
+    return from;
 }
 
 function nothingFocused(): boolean {
@@ -35,7 +63,8 @@ export function App() {
     const [selected, setSelected] = useState<Selection>({ patchId: "I:" });
     const selectedRef = useRef(selected);
     const selectionVersion = useRef(0);
-    const focusOrigin = useRef<Element | null>(null);
+    const focusOrigin = useRef<{ element: Element | null; reveal?: boolean } | null>(null);
+    const pendingFileMotion = useRef<number | undefined>(undefined);
     // What the previous incarnation of this webview saved; null once it has been restored
     const restoring = useRef<StGitWebviewState | null>(savedState);
 
@@ -45,9 +74,9 @@ export function App() {
         if (row) {
             selectionVersion.current++;
         }
-        setSelected((current) => (current.patchId === selection.patchId && current.path === selection.path ? current : selection));
+        setSelected((current) => (sameSelection(current, selection) ? current : selection));
         row?.focus();
-        if (row || previous.patchId !== selection.patchId || previous.path !== selection.path) {
+        if (row || !sameSelection(previous, selection)) {
             api.postMessage({ type: "select", ...selection, selectionVersion: selectionVersion.current });
         }
     }, []);
@@ -77,30 +106,41 @@ export function App() {
         const navigate = () => {
             const navigation = pendingNavigation;
             if (!navigation || !currentState) {
-                return;
+                return false;
             }
             if (navigation.selectionVersion < selectionVersion.current) {
                 pendingNavigation = undefined;
-                return;
+                return false;
             }
             const target = navigation.target;
             const patch =
                 "patchId" in target
                     ? currentState.rows.find(
-                          (row) => row.id === target.patchId && (target.path === undefined || (row.expanded && row.files.some((file) => file.path === target.path))),
+                          (row) =>
+                              row.id === target.patchId &&
+                              (target.emptyList
+                                  ? row.expanded && row.files.length === 0
+                                  : target.path === undefined || (row.expanded && row.files.some((file) => file.path === target.path))),
                       )
                     : currentState.rows.find((row) => row.expanded && row.files.some((file) => file.path === target.path));
             if (!patch) {
-                return;
+                return false;
             }
             pendingNavigation = undefined;
             selectionVersion.current = navigation.selectionVersion;
             if (document.activeElement?.closest("tr[data-row]")) {
-                focusOrigin.current = document.activeElement;
+                focusOrigin.current = { element: document.activeElement, reveal: navigation.reveal };
             }
-            choose({ patchId: patch.id, path: target.path });
+            choose("patchId" in target ? target : { patchId: patch.id, path: target.path });
+            return true;
         };
-        const onMessage = (event: MessageEvent<{ type: "render"; state: StGitViewState } | StGitNavigation>) => {
+        const onMessage = (event: MessageEvent<HostMessage>) => {
+            if (event.data?.type === "fileMotionFinished") {
+                if (pendingFileMotion.current === event.data.selectionVersion) {
+                    pendingFileMotion.current = undefined;
+                }
+                return;
+            }
             if (event.data?.type === "navigate") {
                 if (event.data.selectionVersion < selectionVersion.current) {
                     return;
@@ -124,16 +164,17 @@ export function App() {
                 (previous?.editing && !incoming.editing && document.activeElement?.closest(".composer")) ||
                 (!previous && document.hasFocus() && nothingFocused())
             ) {
-                focusOrigin.current = document.activeElement;
+                focusOrigin.current = { element: document.activeElement };
             }
             if (!previous) {
                 selectionVersion.current = initial.selectionVersion;
                 selectedRef.current = incoming.selected;
             }
-            choose(selection);
             currentState = reconcileStGitViewState(previous, incoming);
             setState(currentState);
-            navigate();
+            if (!navigate()) {
+                choose(selection);
+            }
         };
         window.addEventListener("message", onMessage);
         api.postMessage({ type: "ready" });
@@ -160,10 +201,14 @@ export function App() {
             }
             restoring.current = null;
         }
-        if (focusOrigin.current) {
+        const origin = focusOrigin.current;
+        if (origin) {
             const row = document.querySelector<HTMLElement>("tr[data-row].selected");
-            if (row && document.activeElement !== row && (nothingFocused() || document.activeElement === focusOrigin.current)) {
+            if (row && document.activeElement !== row && (nothingFocused() || document.activeElement === origin.element)) {
                 row.focus({ preventScroll: true });
+                if (origin.reveal) {
+                    row.scrollIntoView({ block: "nearest" });
+                }
             }
         }
         focusOrigin.current = null;
@@ -183,31 +228,94 @@ export function App() {
             }
             if (event.key === "Enter" && event.target instanceof HTMLTableRowElement && event.target.dataset.row) {
                 event.preventDefault();
-                api.postMessage({ type: "command", command: "stgit.toggleExpand" });
+                if (!event.target.dataset.emptyList) {
+                    api.postMessage({ type: "command", command: "stgit.toggleExpand" });
+                }
                 return;
             }
-            // With a modifier the page keys belong to VS Code, e.g. Ctrl+PageDown switches editor tabs
-            const paging = (event.key === "PageDown" || event.key === "PageUp") && !event.ctrlKey && !event.altKey && !event.metaKey;
-            if (!paging && !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+            if (
+                event.defaultPrevented ||
+                event.isComposing ||
+                event.ctrlKey ||
+                event.altKey ||
+                event.metaKey ||
+                event.shiftKey ||
+                !(event.target instanceof HTMLTableRowElement && event.target.dataset.row)
+            ) {
+                return;
+            }
+            const key = event.key === "j" ? "ArrowDown" : event.key === "k" ? "ArrowUp" : event.key;
+            if (key === " ") {
+                const { patchId, expanded } = event.target.dataset;
+                if (patchId && !isFileLevelRow(event.target)) {
+                    event.preventDefault();
+                    if (!event.repeat) {
+                        api.postMessage({ type: "setExpanded", patchId, expanded: expanded !== "true" });
+                    }
+                }
+                return;
+            }
+            const horizontal = key === "ArrowLeft" || key === "ArrowRight";
+            const paging = key === "PageDown" || key === "PageUp";
+            if (!horizontal && !paging && !["ArrowDown", "ArrowUp", "Home", "End"].includes(key)) {
+                return;
+            }
+            const entries = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")];
+            const selection = selectedRef.current;
+            const from = entries.find((row) => matchesSelection(row, selection));
+            if (!from) {
                 return;
             }
             event.preventDefault();
-            const entries = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")];
-            const current = entries.findIndex((row) => matchesSelection(row, selectedRef.current));
-            const from = entries[current];
-            // A page is one row less than fits in the window, so the row at its edge stays visible
-            const page = from ? Math.max(1, Math.floor(window.innerHeight / from.getBoundingClientRect().height) - 1) : 1;
-            const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : event.key === "PageDown" ? page : -page;
-            const index = event.key === "Home" ? 0 : event.key === "End" ? entries.length - 1 : Math.max(0, Math.min(entries.length - 1, current + step));
-            const next = entries[index];
-            if (next?.dataset.patchId) {
-                if (paging && from) {
+            const move = (next: HTMLTableRowElement | undefined) => {
+                if (!next?.dataset.patchId) {
+                    return;
+                }
+                if (paging && next !== from) {
                     // Scroll as far as the cursor moves, so it keeps its place in the window as in a text editor
                     window.scrollBy(0, next.getBoundingClientRect().top - from.getBoundingClientRect().top);
                 }
-                choose({ patchId: next.dataset.patchId, path: next.dataset.path }, next);
+                const { patchId, path, emptyList } = next.dataset;
+                choose(emptyList === "true" ? { patchId, emptyList: true } : { patchId, path }, next);
                 next.scrollIntoView({ block: "nearest" });
+            };
+            const { patchId } = selection;
+            const onFile = isFileLevelRow(from);
+            const moveBetweenSections = (motion: StGitFileMotion) => {
+                if (pendingFileMotion.current === selectionVersion.current) {
+                    return;
+                }
+                pendingFileMotion.current = ++selectionVersion.current;
+                api.postMessage({ type: "fileMotion", patchId, motion, selectionVersion: selectionVersion.current });
+            };
+            if (horizontal) {
+                if (event.repeat) {
+                    return;
+                }
+                if (key === "ArrowLeft" && onFile) {
+                    moveBetweenSections("leave");
+                } else if (key === "ArrowRight" && !onFile) {
+                    if (from.dataset.expanded === "true") {
+                        move(entries.find((row) => row.dataset.patchId === patchId && isFileLevelRow(row)));
+                    } else {
+                        moveBetweenSections("enter");
+                    }
+                }
+                return;
             }
+            const peers = entries.filter((row) => (onFile ? row.dataset.patchId === patchId && isFileLevelRow(row) : !isFileLevelRow(row)));
+            const current = peers.indexOf(from);
+            const step = key === "ArrowDown" || key === "PageDown" ? 1 : -1;
+            if (onFile && (key === "ArrowUp" || key === "ArrowDown") && !peers[current + step]) {
+                const section = from.parentElement;
+                const adjacent = step === 1 ? section?.nextElementSibling : section?.previousElementSibling;
+                if (adjacent?.tagName === "TBODY") {
+                    moveBetweenSections(step === 1 ? "next" : "previous");
+                }
+                return;
+            }
+            const next = key === "Home" ? peers[0] : key === "End" ? peers[peers.length - 1] : paging ? pageTarget(peers, current, step) : (peers[current + step] ?? from);
+            move(next);
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
@@ -307,11 +415,9 @@ const PatchTable = memo(function PatchTable({ rows, selected, choose }: { rows?:
     return (
         <table aria-label="StGit patches and files">
             {tableHeading}
-            <tbody>
-                {rows?.map((patch) => (
-                    <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} />
-                ))}
-            </tbody>
+            {rows?.map((patch) => (
+                <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} />
+            ))}
         </table>
     );
 });
@@ -335,14 +441,23 @@ function FileCount({ patchId }: { patchId: string }) {
 }
 
 const PatchSection = memo(function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
+    const isSelected = !!selected && selected.path === undefined && !selected.emptyList;
     return (
-        <>
-            <PatchRow patch={patch} isSelected={!!selected && selected.path === undefined} choose={choose} />
+        <tbody>
+            <PatchRow patch={patch} isSelected={isSelected} choose={choose} />
             {patch.expanded &&
                 (patch.files.length ? (
                     patch.files.map((file) => <FileRow key={file.path} patchId={patch.id} file={file} isSelected={selected?.path === file.path} choose={choose} />)
                 ) : (
-                    <tr className="empty">
+                    <tr
+                        className={selected?.emptyList ? "empty selected" : "empty"}
+                        data-row="true"
+                        data-patch-id={patch.id}
+                        data-empty-list="true"
+                        tabIndex={selected?.emptyList ? 0 : -1}
+                        aria-selected={!!selected?.emptyList}
+                        onClick={(event) => choose({ patchId: patch.id, emptyList: true }, event.currentTarget)}
+                    >
                         <td />
                         <td />
                         <td className="name" colSpan={2}>
@@ -350,7 +465,7 @@ const PatchSection = memo(function PatchSection({ patch, selected, choose }: { p
                         </td>
                     </tr>
                 ))}
-        </>
+        </tbody>
     );
 });
 
@@ -361,6 +476,7 @@ const PatchRow = memo(
             <tr
                 data-row="true"
                 data-patch-id={patch.id}
+                data-expanded={patch.expanded}
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
                 tabIndex={isSelected ? 0 : -1}
                 aria-selected={isSelected}
