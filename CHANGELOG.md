@@ -10,10 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added a setting `stgit.openLocation` to control the placement of the StGit pane when opening a new one. The possible values are `current`, `group1` through `group9`, `beside`, `leftmost`, and `rightmost`.
+- Added `j`/`k` as aliases for <kbd>Down</kbd>/<kbd>Up</kbd>, <kbd>Right</kbd> and <kbd>Left</kbd> to enter and leave file lists, and <kbd>Space</kbd> to toggle expansion.
 
 ### Changed
 
 - Changed the StGit pane to open in the rightmost existing editor group by default (reverting to the behavior before switching to the web view, i.e. behavior before v2.0.0).
+- Marking and unmarking with `m` and `u` advances to the next StGit patch, skipping other rows and wrapping from the last patch to the first.
+- Navigation now works in two levels: between headings and within file lists. Press <kbd>Right</kbd> to enter a file list and <kbd>Left</kbd> to go back to the patch list.
 
 ## [2.1.0] - 2026-12-01
 
