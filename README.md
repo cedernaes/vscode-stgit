@@ -24,6 +24,16 @@ While the StGit window is open, it follows the repository of the active file, in
 > command. In the `StGit` window, press `h` to list all available StGit
 > operations.
 
+### Keyboard Navigation
+
+| Key                                             | Action                                                                                                                                       |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Down** / **Up** or `j` / `k`                  | Move between headings or files.                                                                                                              |
+| **Right** / **Left**                            | Enter a section at its first file, expanding it if needed, or return to its heading.                                                         |
+| **Space** / **Enter**                           | Expand or collapse the focused heading without moving. **Enter** on a file opens it.                                                         |
+| **Home** / **End**, **Page Up** / **Page Down** | Jump or page within the current level.                                                                                                       |
+| `m` / `u`                                       | Mark or unmark the current patch and advance, even if its mark didn't change. Skip non-patch rows and wrap from the last patch to the first. |
+
 ## Requirements
 
 This extension requires StGit to be installed (the executable is called `stg`). The tool is available in most distributions (e.g. through "`brew install stgit`" on macOS). It can also be downloaded from GitHub [here](https://stacked-git.github.io).
