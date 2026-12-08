@@ -1147,8 +1147,17 @@ suite("StGit webview", () => {
             pressKey(dom, "End");
             await cursorAt("W:");
 
+            // jsdom doesn't blur the row on a background click as Chromium does.
+            const messageCount = messages.length;
+            webview.selectedRow()?.blur();
+            document.documentElement.click();
+            assert.strictEqual(messages.length, messageCount, "clicking the background must not change the selection");
+            assert.strictEqual(pressKey(dom, "k"), true);
+            await cursorAt("I:");
+
             const toolbar = document.querySelector<HTMLButtonElement>('[aria-label="Reload status"]')!;
             toolbar.focus();
+            toolbar.click();
             assert.strictEqual(pressKey(dom, "j"), false);
             assert.strictEqual(pressKey(dom, "ArrowLeft"), false);
             assert.strictEqual(pressKey(dom, " "), false, "Space on a toolbar button is left to the browser");

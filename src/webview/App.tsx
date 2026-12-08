@@ -182,15 +182,18 @@ export function App() {
     }, [choose]);
 
     useEffect(() => {
-        // When VS Code focuses the webview, give keyboard focus to the selection
-        // unless something in the page already has it.
-        const onFocus = () => {
+        // A background click can blur the row without taking focus out of the webview.
+        const restoreRowFocus = () => {
             if (nothingFocused()) {
                 document.querySelector<HTMLElement>("tr[data-row].selected")?.focus({ preventScroll: true });
             }
         };
-        window.addEventListener("focus", onFocus);
-        return () => window.removeEventListener("focus", onFocus);
+        window.addEventListener("focus", restoreRowFocus);
+        window.addEventListener("click", restoreRowFocus);
+        return () => {
+            window.removeEventListener("focus", restoreRowFocus);
+            window.removeEventListener("click", restoreRowFocus);
+        };
     }, []);
 
     useLayoutEffect(() => {
