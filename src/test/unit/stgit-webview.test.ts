@@ -19,6 +19,11 @@ async function until(condition: () => boolean) {
     assert.ok(condition(), "webview did not update in time");
 }
 
+function pressKey(dom: JSDOM, key: string, modifiers: KeyboardEventInit = {}): boolean {
+    const target = dom.window.document.activeElement ?? dom.window.document.body;
+    return !target.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers }));
+}
+
 suite("StGit view snapshots", () => {
     function snapshot(): StGitViewState {
         return {
@@ -145,7 +150,7 @@ suite("StGit view snapshots", () => {
         assert.strictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), selected);
     });
 
-    test("a missing file falls back to a surviving neighbor or its collapsed or empty parent", () => {
+    test("a missing file falls back to a surviving neighbor, empty list or collapsed parent", () => {
         const previous = snapshot();
         const incoming = snapshot();
         const selected = { patchId: "+:patch-a", path: "patch-a/first.ts" };
@@ -158,7 +163,10 @@ suite("StGit view snapshots", () => {
         assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a" });
         incoming.rows[0].expanded = true;
         incoming.rows[0].files = [];
-        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), { patchId: "+:patch-a" });
+        const emptyList = { patchId: "+:patch-a", emptyList: true } as const;
+        assert.deepStrictEqual(reconcileStGitSelection(selected, previous.rows, incoming.rows), emptyList);
+        assert.strictEqual(reconcileStGitSelection(emptyList, incoming.rows, incoming.rows), emptyList);
+        assert.deepStrictEqual(reconcileStGitSelection(emptyList, incoming.rows, previous.rows), selected);
     });
 
     test("a missing patch chooses the next surviving header, then the previous one, with a safe empty view", () => {
@@ -177,8 +185,11 @@ suite("StGit view snapshots", () => {
         };
         const { cursor, scrollY } = saved;
         const onHeader = { selected: { patchId: "P:patch-a" }, selectionVersion: 4 };
+        const onEmptyList = { selected: { patchId: "P:patch-a", emptyList: true }, selectionVersion: 4 };
         assert.deepStrictEqual(parseStGitWebviewState(JSON.parse(JSON.stringify(saved))), saved);
         assert.deepStrictEqual(parseStGitWebviewState({ cursor: onHeader }), { cursor: onHeader });
+        assert.deepStrictEqual(parseStGitWebviewState({ cursor: onEmptyList }), { cursor: onEmptyList });
+        assert.deepStrictEqual(parseStGitWebviewState({ cursor: { ...onEmptyList, selected: { ...onEmptyList.selected, path: "file.ts" } } }), {});
         assert.deepStrictEqual(parseStGitWebviewState(undefined), {});
         assert.deepStrictEqual(parseStGitWebviewState("scrollY"), {});
         assert.deepStrictEqual(parseStGitWebviewState({ scrollY: 60, filter: "from a newer version" }), { scrollY: 60 });
@@ -335,7 +346,7 @@ suite("StGit webview", () => {
                 [...dom.window.document.querySelectorAll("tr.empty .name")].map((cell) => cell.textContent),
                 ["No files", "No changes", "No changes"],
             );
-            assert.strictEqual(dom.window.document.querySelectorAll("tr[data-row]").length, 3);
+            assert.strictEqual(dom.window.document.querySelectorAll("tr[data-row]").length, 6);
             state.rows[1].expanded = false;
             render();
             await until(() => dom.window.document.querySelectorAll("tr.empty").length === 2);
@@ -430,7 +441,9 @@ suite("StGit webview", () => {
             await until(() => messages.some((message) => message.type === "ready"));
             render();
             await until(() => !!dom.window.document.querySelector('tr[data-path="file-a.ts"]'));
-            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            const header = dom.window.document.querySelector<HTMLTableRowElement>('tr[data-patch-id="P:patch-a"]')!;
+            header.focus();
+            pressKey(dom, "ArrowRight");
             const file = dom.window.document.querySelector('tr[data-path="file-a.ts"]')!;
             await until(() => file.getAttribute("aria-selected") === "true");
             assert.strictEqual(dom.window.document.activeElement, file);
@@ -464,8 +477,8 @@ suite("StGit webview", () => {
             render();
             await until(() => dom.window.document.querySelector("tr[data-path]") === file);
 
-            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
-            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            pressKey(dom, "ArrowDown");
+            pressKey(dom, "ArrowDown");
             const lastFile = dom.window.document.querySelector('tr[data-path="file-c.ts"]')!;
             await until(() => lastFile.getAttribute("aria-selected") === "true");
             assert.strictEqual(dom.window.document.activeElement, lastFile);
@@ -484,7 +497,6 @@ suite("StGit webview", () => {
             state.loading = false;
             render();
             navigate(3);
-            const header = dom.window.document.querySelector('tr[data-patch-id="P:patch-a"]')!;
             await until(() => header.getAttribute("aria-selected") === "true");
             assert.strictEqual(dom.window.document.activeElement, header);
 
@@ -493,7 +505,7 @@ suite("StGit webview", () => {
             render();
             navigate(40);
             await until(() => !!dom.window.document.querySelector(".loading.active"));
-            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowDown" }));
+            pressKey(dom, "ArrowRight");
             await until(() => file.getAttribute("aria-selected") === "true");
             assert.strictEqual(messages.at(-1)?.selectionVersion, 41);
 
@@ -506,9 +518,9 @@ suite("StGit webview", () => {
             state.selectionVersion = 41;
             state.rows[0].files = [];
             render();
-            await until(() => !!dom.window.document.querySelector("tr.empty"));
-            assert.strictEqual(header.getAttribute("aria-selected"), "true");
-            assert.strictEqual(dom.window.document.activeElement, header);
+            await until(() => !!dom.window.document.querySelector("tr.empty.selected"));
+            assert.strictEqual(dom.window.document.activeElement, dom.window.document.querySelector("tr.empty.selected"));
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch-a", emptyList: true, selectionVersion: 41 });
         } finally {
             dom.window.close();
         }
@@ -620,7 +632,7 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(focusCalls, [selected()]);
 
             navigate({ path: "later.ts" }, 8);
-            dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Home" }));
+            pressKey(dom, "Home");
             assert.strictEqual(messages.at(-1)?.selectionVersion, 9);
             focusCalls.length = 0;
             state.rows[0].files.push(file("later.ts"));
@@ -901,8 +913,15 @@ suite("StGit webview", () => {
         const render = (state: StGitViewState) => {
             dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
         };
+        const navigate = (target: StGitNavigation["target"], selectionVersion: number) => {
+            const message: StGitNavigation = { type: "navigate", target, selectionVersion, reveal: true };
+            dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: message }));
+        };
+        const finishFileMotion = (selectionVersion: number) => {
+            dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "fileMotionFinished", selectionVersion } }));
+        };
         const selectedRow = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
-        return { dom, document: dom.window.document, messages, view, render, selectedRow };
+        return { dom, document: dom.window.document, messages, view, render, selectedRow, navigate, finishFileMotion };
     }
 
     test("a recreated webview restores the cursor, scroll position and commit message bar", async () => {
@@ -1025,7 +1044,254 @@ suite("StGit webview", () => {
         }
     });
 
-    test("PageDown and PageUp move the cursor by a page and scroll the page along with it", async () => {
+    test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, messages } = webview;
+        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const row = { symbol: "", description: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/motions",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:commit", kind: "H", files: [file("committed.ts")] },
+                { ...row, id: "P:patch", kind: "+", expanded: false, files: [file("shared.ts"), file("other.ts")] },
+                { ...row, id: "I:", kind: "I" },
+                { ...row, id: "W:", kind: "W", files: [file("shared.ts")] },
+            ],
+        };
+        const cursorAt = async (patchId: string, path?: string) => {
+            await until(() => webview.selectedRow()?.dataset.patchId === patchId && webview.selectedRow()?.dataset.path === path);
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            webview.selectedRow()?.focus();
+
+            const beforeExpand = messages.length;
+            assert.strictEqual(pressKey(dom, " "), true);
+            assert.deepStrictEqual(messages.at(-1), { type: "setExpanded", patchId: "P:patch", expanded: true });
+            await cursorAt("P:patch");
+            state.rows[1].expanded = true;
+            webview.render(state);
+            await until(() => !!document.querySelector('tr[data-patch-id="P:patch"][data-path]'));
+            assert.strictEqual(pressKey(dom, " ", { repeat: true }), true);
+            assert.strictEqual(messages.length, beforeExpand + 1, "holding Space must not undo expansion");
+            await cursorAt("P:patch");
+
+            pressKey(dom, "ArrowDown");
+            await cursorAt("I:");
+            pressKey(dom, "j");
+            await cursorAt("W:");
+            pressKey(dom, "Home");
+            await cursorAt("H:commit");
+            pressKey(dom, "j");
+            await cursorAt("P:patch");
+
+            pressKey(dom, "ArrowRight");
+            await cursorAt("P:patch", "shared.ts");
+            pressKey(dom, "j");
+            await cursorAt("P:patch", "other.ts");
+            pressKey(dom, "k");
+            await cursorAt("P:patch", "shared.ts");
+            pressKey(dom, "End");
+            await cursorAt("P:patch", "other.ts");
+            pressKey(dom, "Home");
+            await cursorAt("P:patch", "shared.ts");
+            const beforeFileKeys = messages.length;
+            pressKey(dom, "ArrowRight");
+            pressKey(dom, " ");
+            assert.strictEqual(messages.length, beforeFileKeys, "neither Right nor Space acts on a file");
+
+            pressKey(dom, "ArrowLeft");
+            const leave = messages.at(-1)!;
+            assert.deepStrictEqual(leave, { type: "fileMotion", patchId: "P:patch", motion: "leave", selectionVersion: leave.selectionVersion });
+            webview.navigate({ patchId: "P:patch" }, leave.selectionVersion!);
+            webview.finishFileMotion(leave.selectionVersion!);
+            await cursorAt("P:patch");
+            pressKey(dom, "ArrowLeft");
+            assert.strictEqual(messages.length, beforeFileKeys + 2, "Left on a heading must not collapse it");
+            assert.strictEqual(pressKey(dom, " "), true);
+            assert.deepStrictEqual(messages.at(-1), { type: "setExpanded", patchId: "P:patch", expanded: false });
+            await cursorAt("P:patch");
+            state.rows[1].expanded = false;
+            webview.render(state);
+            await until(() => !document.querySelector('tr[data-patch-id="P:patch"][data-path]'));
+            pressKey(dom, "End");
+            await cursorAt("W:");
+
+            const toolbar = document.querySelector<HTMLButtonElement>('[aria-label="Reload status"]')!;
+            toolbar.focus();
+            assert.strictEqual(pressKey(dom, "j"), false);
+            assert.strictEqual(pressKey(dom, "ArrowLeft"), false);
+            assert.strictEqual(pressKey(dom, " "), false, "Space on a toolbar button is left to the browser");
+            assert.strictEqual(document.activeElement, toolbar);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("Right expands and enters a collapsed patch without overriding newer cursor movement", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, messages } = webview;
+        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/enter-patch",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "P:patch", kind: "+" },
+                { ...row, id: "I:", kind: "I" },
+            ],
+        };
+        const files = ["first.ts", "second.ts"].map((path) => ({ path, name: path, status: "Modified", kind: "M", highlighted: false }));
+        const revealed: HTMLElement[] = [];
+        dom.window.HTMLElement.prototype.scrollIntoView = function () {
+            revealed.push(this);
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            webview.selectedRow()?.focus();
+            pressKey(dom, "ArrowRight");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:patch", motion: "enter", selectionVersion: 1 });
+            assert.strictEqual(webview.selectedRow()?.dataset.path, undefined);
+
+            state.rows[0] = { ...state.rows[0], expanded: true, files };
+            webview.navigate({ patchId: "P:patch", path: "first.ts" }, 1);
+            webview.render(state);
+            webview.finishFileMotion(1);
+            await until(() => webview.selectedRow()?.dataset.path === "first.ts");
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+            assert.deepStrictEqual(revealed, [webview.selectedRow()]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:patch", path: "first.ts", selectionVersion: 1 });
+
+            pressKey(dom, "ArrowLeft");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:patch", motion: "leave", selectionVersion: 2 });
+            state.rows[0] = { ...state.rows[0], expanded: false, files: [] };
+            webview.navigate({ patchId: "P:patch" }, 2);
+            webview.render(state);
+            webview.finishFileMotion(2);
+            await until(() => webview.selectedRow()?.dataset.expanded === "false" && !document.querySelector("tr[data-path]"));
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+            pressKey(dom, "ArrowRight");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:patch", motion: "enter", selectionVersion: 3 });
+            pressKey(dom, "ArrowDown");
+            await until(() => webview.selectedRow()?.dataset.patchId === "I:");
+            state.rows[0] = { ...state.rows[0], expanded: true, files };
+            webview.navigate({ patchId: "P:patch", path: "first.ts" }, 3);
+            webview.render(state);
+            webview.finishFileMotion(3);
+            await until(() => !!document.querySelector("tr[data-path]"));
+            assert.strictEqual(webview.selectedRow()?.dataset.patchId, "I:");
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("Up and Down continue into adjacent sections, including through empty lists", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, messages } = webview;
+        const file = (path: string) => ({ path, name: path, status: "Modified", kind: "M", highlighted: false });
+        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/file-traversal",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:a", path: "a.ts" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:commit", kind: "H" },
+                { ...row, id: "P:a", kind: "+", expanded: true, files: [file("a.ts")] },
+                { ...row, id: "P:empty", kind: "+", empty: true },
+                { ...row, id: "W:", kind: "W" },
+            ],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            webview.selectedRow()?.focus();
+            pressKey(dom, "k");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:a", motion: "previous", selectionVersion: 1 });
+            const pending = messages.length;
+            pressKey(dom, "k", { repeat: true });
+            assert.strictEqual(messages.length, pending);
+
+            webview.navigate({ patchId: "H:commit", path: "last.ts" }, 1);
+            state.rows[0] = { ...state.rows[0], expanded: true, files: [file("first.ts"), file("last.ts")] };
+            state.rows[1] = { ...state.rows[1], expanded: false, files: [] };
+            webview.render(state);
+            webview.finishFileMotion(1);
+            await until(() => webview.selectedRow()?.dataset.path === "last.ts");
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+            assert.deepStrictEqual(messages.slice(pending), [{ type: "select", patchId: "H:commit", path: "last.ts", selectionVersion: 1 }]);
+
+            pressKey(dom, "ArrowDown");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "H:commit", motion: "next", selectionVersion: 2 });
+            webview.navigate({ patchId: "P:a", path: "a.ts" }, 2);
+            state.rows[1] = { ...state.rows[1], expanded: true, files: [file("a.ts")] };
+            webview.render(state);
+            webview.finishFileMotion(2);
+            await until(() => webview.selectedRow()?.dataset.path === "a.ts");
+
+            pressKey(dom, "j");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:a", motion: "next", selectionVersion: 3 });
+            webview.navigate({ patchId: "P:empty", emptyList: true }, 3);
+            state.rows[2] = { ...state.rows[2], expanded: true };
+            webview.render(state);
+            webview.finishFileMotion(3);
+            await until(() => webview.selectedRow()?.dataset.emptyList === "true");
+            assert.strictEqual(webview.selectedRow()?.textContent, "No files");
+            assert.strictEqual(document.activeElement, webview.selectedRow());
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:empty", emptyList: true, selectionVersion: 3 });
+
+            pressKey(dom, "ArrowDown");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:empty", motion: "next", selectionVersion: 4 });
+            webview.navigate({ patchId: "W:", path: "work.ts" }, 4);
+            state.rows[2] = { ...state.rows[2], expanded: false };
+            state.rows[3] = { ...state.rows[3], expanded: true, files: [file("work.ts")] };
+            webview.render(state);
+            webview.finishFileMotion(4);
+            await until(() => webview.selectedRow()?.dataset.path === "work.ts");
+
+            pressKey(dom, "ArrowUp");
+            webview.navigate({ patchId: "P:empty", emptyList: true }, 5);
+            state.rows[2] = { ...state.rows[2], expanded: true };
+            webview.render(state);
+            webview.finishFileMotion(5);
+            await until(() => webview.selectedRow()?.dataset.emptyList === "true");
+            pressKey(dom, "ArrowLeft");
+            assert.deepStrictEqual(messages.at(-1), { type: "fileMotion", patchId: "P:empty", motion: "leave", selectionVersion: 6 });
+            webview.navigate({ patchId: "P:empty" }, 6);
+            webview.finishFileMotion(6);
+            await until(() => webview.selectedRow()?.dataset.expanded === "true");
+            pressKey(dom, "ArrowRight");
+            await until(() => webview.selectedRow()?.dataset.emptyList === "true");
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:empty", emptyList: true, selectionVersion: 7 });
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("paging moves and scrolls by a page without changing levels", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, view, messages } = webview;
         // jsdom has no layout: rows are 20px high in a window that fits five of them.
@@ -1034,14 +1300,13 @@ suite("StGit webview", () => {
         dom.window.HTMLTableRowElement.prototype.getBoundingClientRect = function () {
             return { top: [...document.querySelectorAll("tr[data-row]")].indexOf(this) * 20 - view.scrollY, height: 20 } as DOMRect;
         };
-        // Reports whether the webview handled the key itself instead of leaving it to the browser.
-        const press = (key: string, modifiers = {}) => !dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, cancelable: true, ...modifiers }));
-        const cursorAt = async (path: string | undefined, scrollY: number) => {
-            await until(() => webview.selectedRow()?.dataset.path === path);
+        const cursorAt = async (patchId: string, path: string | undefined, scrollY: number) => {
+            await until(() => webview.selectedRow()?.dataset.patchId === patchId && webview.selectedRow()?.dataset.path === path);
             assert.strictEqual(document.activeElement, webview.selectedRow());
             assert.strictEqual(view.scrollY, scrollY);
         };
         const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false };
         try {
             webview.render({
                 branch: "feature/paging",
@@ -1055,38 +1320,49 @@ suite("StGit webview", () => {
                 fileCounts: {},
                 rows: [
                     {
+                        ...row,
                         id: "W:",
                         kind: "W",
                         symbol: "Work Tree",
                         description: "Work Tree",
                         expanded: true,
-                        marked: false,
-                        empty: false,
-                        highlighted: false,
                         files: Array.from({ length: 12 }, (_, index) => file(`file-${index + 1}`)),
                     },
+                    { ...row, id: "P:next", kind: "-", expanded: true, files: [file("next")] },
                 ],
             });
             await until(() => !!webview.selectedRow());
+            webview.selectedRow()?.focus();
+            pressKey(dom, "ArrowRight");
+            await cursorAt("W:", "file-1", 0);
 
-            assert.strictEqual(press("PageDown"), true);
-            await cursorAt("file-4", 80);
-            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "W:", path: "file-4", selectionVersion: 1 });
-            press("PageDown");
-            press("PageDown");
-            await cursorAt("file-12", 240);
-            press("PageDown");
-            await cursorAt("file-12", 240);
-            press("PageUp");
-            await cursorAt("file-8", 160);
+            assert.strictEqual(pressKey(dom, "PageDown"), true);
+            await cursorAt("W:", "file-5", 80);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "W:", path: "file-5", selectionVersion: 2 });
+            pressKey(dom, "PageDown");
+            pressKey(dom, "PageDown");
+            await cursorAt("W:", "file-12", 220);
+            pressKey(dom, "PageDown");
+            await cursorAt("W:", "file-12", 220);
+            pressKey(dom, "PageUp");
+            await cursorAt("W:", "file-8", 140);
 
-            assert.strictEqual(press("PageUp", { ctrlKey: true }), false, "Ctrl+PageUp is left to VS Code, which switches editor tabs");
-            await cursorAt("file-8", 160);
+            assert.strictEqual(pressKey(dom, "PageUp", { ctrlKey: true }), false, "Ctrl+PageUp is left to VS Code, which switches editor tabs");
+            await cursorAt("W:", "file-8", 140);
 
-            press("PageUp");
-            press("PageUp");
-            press("PageUp");
-            await cursorAt(undefined, 0);
+            pressKey(dom, "PageUp");
+            pressKey(dom, "PageUp");
+            pressKey(dom, "PageUp");
+            await cursorAt("W:", "file-1", 0);
+            pressKey(dom, "ArrowLeft");
+            const version = messages.at(-1)!.selectionVersion!;
+            webview.navigate({ patchId: "W:" }, version);
+            webview.finishFileMotion(version);
+            await cursorAt("W:", undefined, 0);
+            pressKey(dom, "PageDown");
+            await cursorAt("P:next", undefined, 260);
+            pressKey(dom, "PageUp");
+            await cursorAt("W:", undefined, 0);
         } finally {
             dom.window.close();
         }
@@ -1098,7 +1374,7 @@ suite("StGit webview", () => {
         const survival = {
             saved: ["selected", "selectedRef", "selectionVersion"],
             host: ["state", "currentState"],
-            transient: ["restoring", "focusOrigin", "pendingNavigation"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion"],
         };
         const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
         const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

@@ -20,7 +20,7 @@ export interface StGitViewState {
     notice: string;
     noticeCommand: string;
     rows: StGitViewRow[];
-    selected: { patchId: string; path?: string };
+    selected: { patchId: string; path?: string; emptyList?: true };
     selectionVersion: number;
     loading: boolean;
     // The message itself is written in a text editor of its own
@@ -33,7 +33,10 @@ export interface StGitNavigation {
     type: "navigate";
     target: StGitViewState["selected"] | { path: string };
     selectionVersion: number;
+    reveal?: boolean;
 }
+
+export type StGitFileMotion = "enter" | "leave" | "next" | "previous";
 
 // View state that lives in the webview; saved with setState() because VS Code recreates the webview when it is hidden or moved
 export interface StGitWebviewState {
@@ -41,11 +44,19 @@ export interface StGitWebviewState {
     scrollY?: number;
 }
 
+export function isStGitSelection(value: unknown): value is StGitViewState["selected"] {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const { patchId, path, emptyList } = value as Record<string, unknown>;
+    return typeof patchId === "string" && (emptyList === true ? path === undefined : emptyList === undefined && (path === undefined || typeof path === "string"));
+}
+
 // Saved state may come from another version of the webview, so each field is kept only if it has the expected shape
 export function parseStGitWebviewState(raw: unknown): StGitWebviewState {
     const { cursor, scrollY } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
     const state: StGitWebviewState = {};
-    if (typeof cursor?.selected?.patchId === "string" && ["string", "undefined"].includes(typeof cursor.selected.path) && Number.isSafeInteger(cursor.selectionVersion)) {
+    if (isStGitSelection(cursor?.selected) && Number.isSafeInteger(cursor.selectionVersion)) {
         state.cursor = cursor;
     }
     if (typeof scrollY === "number") {
@@ -58,17 +69,26 @@ export function reconcileStGitSelection(selected: StGitViewState["selected"], pr
     const patch = rows.find((row) => row.id === selected.patchId);
     const oldPatch = previous.find((row) => row.id === selected.patchId);
     if (patch) {
-        if (selected.path === undefined || (patch.expanded && patch.files.some((file) => file.path === selected.path))) {
+        if (!selected.emptyList && selected.path === undefined) {
             return selected;
         }
-        if (patch.expanded && patch.files.length) {
-            const oldFiles = oldPatch?.files ?? [];
-            const index = oldFiles.findIndex((file) => file.path === selected.path);
-            const candidates = [...oldFiles.slice(index + 1), ...oldFiles.slice(0, Math.max(0, index)).reverse()];
-            const nearest = candidates.find((candidate) => patch.files.some((file) => file.path === candidate.path)) ?? patch.files[0];
-            return { patchId: patch.id, path: nearest.path };
+        if (!patch.expanded) {
+            return { patchId: patch.id };
         }
-        return { patchId: patch.id };
+        if (!patch.files.length) {
+            return selected.emptyList ? selected : { patchId: patch.id, emptyList: true };
+        }
+        if (selected.emptyList) {
+            return { patchId: patch.id, path: patch.files[0].path };
+        }
+        if (patch.files.some((file) => file.path === selected.path)) {
+            return selected;
+        }
+        const oldFiles = oldPatch?.files ?? [];
+        const index = oldFiles.findIndex((file) => file.path === selected.path);
+        const candidates = [...oldFiles.slice(index + 1), ...oldFiles.slice(0, Math.max(0, index)).reverse()];
+        const nearest = candidates.find((candidate) => patch.files.some((file) => file.path === candidate.path)) ?? patch.files[0];
+        return { patchId: patch.id, path: nearest.path };
     }
     const index = previous.findIndex((row) => row.id === selected.patchId);
     const candidates = [...previous.slice(index + 1), ...previous.slice(0, Math.max(0, index)).reverse()];
