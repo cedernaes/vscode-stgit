@@ -146,6 +146,10 @@ tr.selected {
     background: var(--vscode-list-activeSelectionBackground);
     color: var(--vscode-list-activeSelectionForeground);
 }
+tbody.patch-selected {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: -1px;
+}
 tr.history {
     color: var(--vscode-descriptionForeground);
 }
