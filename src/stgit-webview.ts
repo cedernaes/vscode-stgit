@@ -65,6 +65,16 @@ export function parseStGitWebviewState(raw: unknown): StGitWebviewState {
     return state;
 }
 
+export function nextMarkablePatchId(rows: readonly { rowId: string; kind: string }[], selectedId: string): string | undefined {
+    const start = rows.findIndex((row) => row.rowId === selectedId) + 1;
+    for (let offset = 0; offset < rows.length; offset++) {
+        const row = rows[(start + offset) % rows.length];
+        if (row.kind === "+" || row.kind === "-") {
+            return row.rowId;
+        }
+    }
+}
+
 export function reconcileStGitSelection(selected: StGitViewState["selected"], previous: StGitViewRow[], rows: StGitViewRow[]): StGitViewState["selected"] {
     const patch = rows.find((row) => row.id === selected.patchId);
     const oldPatch = previous.find((row) => row.id === selected.patchId);

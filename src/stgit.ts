@@ -18,7 +18,7 @@ import { RepositoryInfo } from "./repo";
 import { RepoDisplayLoads, RepoReader } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
-import { isStGitSelection, StGitFileMotion, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import { isStGitSelection, nextMarkablePatchId, StGitFileMotion, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
 import { run, runAndReportErrors, runCommand } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
@@ -1581,11 +1581,10 @@ class StGitDoc {
     }
 
     private moveCursorToNextPatch() {
-        const list = this.patches;
-        const curPatch = this.curPatch;
-        const ind = list.findIndex((p) => p === curPatch);
-        const nextPatch = list[ind + 1];
-        this.navigate({ patchId: nextPatch?.rowId ?? curPatch?.rowId ?? this.index.rowId }, this.selectionVersion);
+        const next = nextMarkablePatchId(this.patches, this.selectedRow.patchId);
+        if (next) {
+            this.navigate({ patchId: next }, this.selectionVersion, true);
+        }
     }
     private get curPatch(): Patch | null {
         return this.patches.find((patch) => patch.rowId === this.selectedRow.patchId) ?? null;
