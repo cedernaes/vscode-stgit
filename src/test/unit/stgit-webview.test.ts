@@ -6,7 +6,7 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
 import * as ts from "typescript";
-import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
+import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
 import type { StGitNavigation, StGitViewState, StGitWebviewState } from "../../stgit-webview";
 
 async function until(condition: () => boolean) {
@@ -49,6 +49,32 @@ suite("StGit view snapshots", () => {
             })),
         };
     }
+
+    test("cycles through applied and popped patches in pane order without stopping on other rows", () => {
+        const rows = [
+            { rowId: "H:commit", kind: "H" },
+            { rowId: "P:first", kind: "+" },
+            { rowId: "P:second", kind: "+" },
+            { rowId: "I:", kind: "I" },
+            { rowId: "W:", kind: "W" },
+            { rowId: "P:last", kind: "-" },
+        ];
+        assert.strictEqual(nextMarkablePatchId(rows, "H:commit"), "P:first");
+        assert.strictEqual(nextMarkablePatchId(rows, "P:first"), "P:second");
+        assert.strictEqual(nextMarkablePatchId(rows, "P:second"), "P:last");
+        assert.strictEqual(nextMarkablePatchId(rows, "W:"), "P:last");
+        assert.strictEqual(nextMarkablePatchId(rows, "P:last"), "P:first");
+    });
+
+    test("wraps across trailing non-patch rows and does nothing without a patch", () => {
+        const patch = { rowId: "P:only", kind: "+" };
+        const nonPatches = [
+            { rowId: "I:", kind: "I" },
+            { rowId: "W:", kind: "W" },
+        ];
+        assert.strictEqual(nextMarkablePatchId([patch, ...nonPatches], "P:only"), "P:only");
+        assert.strictEqual(nextMarkablePatchId(nonPatches, "I:"), undefined);
+    });
 
     test("accepts the initial snapshot and reuses an identical cloned snapshot", () => {
         const previous = snapshot();
