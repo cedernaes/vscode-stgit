@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-08
+
 ### Added
 
 - Added a setting `stgit.openLocation` to control the placement of the StGit pane when opening a new one. The possible values are `current`, `group1` through `group9`, `beside`, `leftmost`, and `rightmost`.
