@@ -7,7 +7,7 @@ import * as fs from "fs";
 import * as fs_prom from "fs/promises";
 import * as path from "path";
 import { spawn } from "child_process";
-import { log, info } from "./extension";
+import { log, logCommand, info } from "./extension";
 import { RepositoryInfo } from "./repo";
 import { getStGitConfig } from "./config";
 import { hasStGit2 } from "./git";
@@ -20,7 +20,9 @@ interface RunOpts {
     cwd?: string;
     stdin?: string;
     errorMsg?: string;
+    // Suppress the failure message, not command logging.
     inhibitLogging?: boolean;
+    commandLogLevel?: "debug" | "trace";
 }
 
 interface CommandResult {
@@ -53,6 +55,8 @@ export async function runCommand(command: Command, args: string[], opts?: RunOpt
     }
     const env = opts?.env ? { ...process.env, ...opts.env } : undefined;
     const stdinPipe = opts?.stdin ? "pipe" : "ignore";
+    const invocation = [cmd, ...args].map((arg) => (/^[\w./:@%+=-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(" ");
+    logCommand(`Running ${invocation} (cwd: ${JSON.stringify(cwd)})`, opts?.commandLogLevel);
     const proc = spawn(cmd, args, {
         cwd: cwd,
         env: env,

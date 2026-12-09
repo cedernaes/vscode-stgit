@@ -11,7 +11,7 @@ import { registerStGitMode } from "./stgit";
 
 class StgitExtension {
     static instance: StgitExtension | null;
-    private channel = window.createOutputChannel("stgit");
+    private readonly channel = window.createOutputChannel("stgit", { log: true });
 
     constructor(context: vscode.ExtensionContext) {
         context.subscriptions.push(this);
@@ -22,8 +22,8 @@ class StgitExtension {
         StgitExtension.instance = null;
     }
 
-    log(line: string): void {
-        this.channel.appendLine(line);
+    log(line: string, level: "info" | "debug" | "trace" = "info"): void {
+        this.channel[level](line);
     }
 
     showChannel() {
@@ -34,6 +34,10 @@ class StgitExtension {
 export function log(obj: string, ...args: { toString: () => string }[]) {
     const s = [obj, ...args.map((s) => s.toString())].join(" ");
     StgitExtension.instance?.log(s);
+}
+
+export function logCommand(line: string, level: "debug" | "trace" = "debug"): void {
+    StgitExtension.instance?.log(line, level);
 }
 
 export function showStatusMessage(message: string) {

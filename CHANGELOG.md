@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The `stgit` output channel logs what `git` and `stg` commands are executed on the _debug_ level (background polling is logged on the _trace_ level).
+
 ### Fixed
 
 - The `stgit` output channel no longer logs a failed `stg top` on every refresh while all patches are popped.
