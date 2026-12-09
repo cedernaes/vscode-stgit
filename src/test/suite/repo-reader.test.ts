@@ -73,6 +73,25 @@ suite("Repo-bound display loads", () => {
         assert.strictEqual(calls.length, 1);
     });
 
+    test("needs repair only when the top patch's commit is not HEAD", async () => {
+        const head = "a".repeat(40);
+        const other = "b".repeat(40);
+        const needRepair = async (series: string) => {
+            const reader = new RepoReader(
+                { topLevelDir: "/repo" },
+                {
+                    run: async () => head,
+                    runCommand: async () => ({ stdout: series, stderr: "", ecode: 0 }),
+                },
+            );
+            return (await reader.readPatchSeries()).needRepair;
+        };
+        assert.strictEqual(await needRepair(` + ${other} below # Below\n > ${head} top # Top\n`), false);
+        // `*` in the first column marks an empty patch; the top marker stays in the second.
+        assert.strictEqual(await needRepair(` + ${head} below # Below\n*> ${other} top # Top\n`), true);
+        assert.strictEqual(await needRepair(` - ${other} popped # Popped\n`), false, "nothing is applied");
+    });
+
     test("does not cache stdout from failed Git commands", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The `stgit` output channel no longer logs a failed `stg top` on every refresh while all patches are popped.
+
 ## [2.2.0] - 2026-12-08
 
 ### Added

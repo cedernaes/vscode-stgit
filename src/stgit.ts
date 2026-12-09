@@ -717,15 +717,12 @@ class StGitDoc {
     }
 
     private async readSeries(reader: RepoReader) {
-        const [branch, upstream, series, base, top, gitHead] = await Promise.all([
+        const [branch, upstream, { series, lines, gitHead, needRepair }, base] = await Promise.all([
             reader.run("git", ["symbolic-ref", "--short", "HEAD"]),
             reader.run("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { inhibitLogging: true }),
-            reader.runCommand("stg", ["series", "-ae", "--commit-id=40", "--description"]),
+            reader.readPatchSeries(),
             reader.run("stg", ["id", "--", "{base}"]),
-            reader.run("stg", ["top"]),
-            reader.run("git", ["rev-parse", "HEAD"]),
         ]);
-        const lines = series.ecode === 0 ? series.stdout.split("\n").filter((line) => line) : [];
         const messagesBySha = new Map<string, string>();
         if (lines.length) {
             const output = await reader.run("git", ["show", "-s", "--format=%H%x00%B%x00", ...lines.map((line) => line.slice(3, 43))]);
@@ -743,10 +740,7 @@ class StGitDoc {
         await Promise.all(patches.filter((patch) => this.highlightPaths || shown.get(patch.rowId)?.isExpanded).map((patch) => patch.fetchDetails()));
         const baseSha = base || gitHead;
         const historySize = this.historySize;
-        const [history, stgHead] = await Promise.all([
-            baseSha === this.baseSha && historySize === this.loadedHistorySize ? Promise.resolve(this.history) : History.fromRev(reader, baseSha, historySize),
-            reader.run("stg", ["id", "--", ...(top ? [top] : [])]),
-        ]);
+        const history = baseSha === this.baseSha && historySize === this.loadedHistorySize ? this.history : await History.fromRev(reader, baseSha, historySize);
         return {
             branch,
             upstream,
@@ -755,7 +749,7 @@ class StGitDoc {
             baseSha,
             history,
             historySize,
-            needRepair: stgHead !== gitHead && stgHead !== "",
+            needRepair,
         };
     }
 

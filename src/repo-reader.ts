@@ -25,6 +25,13 @@ export class RepoReader {
         return this.commands.runCommand(command, args, { ...opts, env: { GIT_OPTIONAL_LOCKS: "0", ...opts?.env }, cwd: this.cwd });
     }
 
+    async readPatchSeries() {
+        const [series, gitHead] = await Promise.all([this.runCommand("stg", ["series", "-ae", "--commit-id=40", "--description"]), this.run("git", ["rev-parse", "HEAD"])]);
+        const lines = series.ecode === 0 ? series.stdout.split("\n").filter(Boolean) : [];
+        const stgHead = lines.find((line) => line[1] === ">")?.slice(3, 43);
+        return { series, lines, gitHead, needRepair: !!stgHead && stgHead !== gitHead };
+    }
+
     cachedCommitFiles(sha: string): string | undefined {
         return this.commitFiles.get(sha);
     }
