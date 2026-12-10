@@ -13,7 +13,7 @@ export async function readRepositoryState(repo: MonitoredRepository, commandRunn
         commandLogLevel: "trace",
     };
     const [series, status] = await Promise.all([
-        commandRunner("stg", ["series", "-ae", "--commit-id=40", "--description"], options),
+        commandRunner("stg", ["series", "-ae", "--commit-id=full", "--description"], options),
         commandRunner("git", ["status", "--porcelain=v2", "-b"], options),
     ]);
     return JSON.stringify([repo.gitDir, series.ecode, series.stdout, status.ecode, status.stdout]);

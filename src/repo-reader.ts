@@ -8,6 +8,29 @@ export function commitDiffArgs(sha: string, ...options: string[]): string[] {
     return ["diff-tree", "--no-commit-id", "-r", "--root", "--diff-merges=first-parent", "--find-renames", ...options, sha];
 }
 
+export interface SeriesEntry {
+    empty: boolean;
+    // + applied, > topmost applied, - unapplied, ! hidden
+    status: "+" | ">" | "-" | "!";
+    sha: string;
+    name: string;
+    description: string;
+}
+
+// `stg series -ae --commit-id=full --description` prints the empty marker (`*`, or `0` before StGit 2.2), the
+// status, the commit id, which is as long as the repository's hash algorithm makes it, and the patch name, which
+// cannot contain whitespace but can contain `#`. The name is padded with spaces up to the `#` of the description.
+const SERIES_LINE = /^([ *0])([-+>!]) (\S+) (\S+) +#(.*)$/;
+
+export function parseSeriesLine(line: string): SeriesEntry {
+    const match = SERIES_LINE.exec(line);
+    if (!match) {
+        throw new Error(`Unexpected stg series line: ${line}`);
+    }
+    const [, empty, status, sha, name, description] = match;
+    return { empty: empty !== " ", status: status as SeriesEntry["status"], sha, name, description: description.trim() };
+}
+
 export class RepoReader {
     readonly cwd: string;
     private readonly commitFiles = new Map<string, string>();
@@ -32,10 +55,10 @@ export class RepoReader {
     }
 
     async readPatchSeries() {
-        const [series, gitHead] = await Promise.all([this.runCommand("stg", ["series", "-ae", "--commit-id=40", "--description"]), this.run("git", ["rev-parse", "HEAD"])]);
-        const lines = series.ecode === 0 ? series.stdout.split("\n").filter(Boolean) : [];
-        const stgHead = lines.find((line) => line[1] === ">")?.slice(3, 43);
-        return { series, lines, gitHead, needRepair: !!stgHead && stgHead !== gitHead };
+        const [series, gitHead] = await Promise.all([this.runCommand("stg", ["series", "-ae", "--commit-id=full", "--description"]), this.run("git", ["rev-parse", "HEAD"])]);
+        const entries = series.ecode === 0 ? series.stdout.split("\n").filter(Boolean).map(parseSeriesLine) : [];
+        const top = entries.find((entry) => entry.status === ">");
+        return { series, entries, gitHead, needRepair: !!top && top.sha !== gitHead };
     }
 
     cachedCommitFiles(sha: string): string | undefined {

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `stgit` output channel no longer logs a failed `stg top` on every refresh while all patches are popped.
 - Merge commits in the history now list the files they changed compared with their first parent, as their diff already showed. They used to list no files.
 - The first commit of a repository (or any commit without a parent) now lists its files in the history, and its diff shows the changes. It used to list no files and show no changes.
+- Patches whose names contain `#` are listed with their full name, so StGit commands on them no longer fail or pick the wrong patch.
 
 ## [2.2.0] - 2026-12-08
 

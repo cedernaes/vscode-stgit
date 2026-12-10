@@ -15,7 +15,7 @@ import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./mess
 import { MutationGate } from "./mutation-gate";
 import { templateMessage, templateMessageLine } from "./patch-template";
 import { RepositoryInfo } from "./repo";
-import { RepoDisplayLoads, RepoReader } from "./repo-reader";
+import { RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
 import { isStGitSelection, nextMarkablePatchId, StGitFileMotion, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
@@ -291,17 +291,11 @@ export function formatCommitDescription(description: string, commitMessage: stri
 }
 
 export class StGitPatch extends Patch {
-    static fromSeries(line: string, commitMessage: string, reader: RepoReader): Patch {
-        // `stg series --empty` marks an empty patch with 0 according to its help, but StGit 2.5 marks it with *
-        const empty = line[0] !== " ";
-        const kind = line[1] === "-" ? "-" : "+";
-        const symbol = line[1] as "+" | "-" | ">";
-        const sha = line.slice(3, 43);
-        const [name, ...description] = line.slice(44).split("#");
-        const label = name.trim();
-        const desc = description.join("#").trim();
-        const patch = new this(reader, formatCommitDescription(desc, commitMessage), label, kind, empty, symbol);
-        patch.sha = sha;
+    static fromSeries(entry: SeriesEntry, commitMessage: string, reader: RepoReader): Patch {
+        const kind = entry.status === "-" ? "-" : "+";
+        const symbol = entry.status as "+" | "-" | ">";
+        const patch = new this(reader, formatCommitDescription(entry.description, commitMessage), entry.name, kind, entry.empty, symbol);
+        patch.sha = entry.sha;
         return patch;
     }
     protected async doFetchDetails(): Promise<void> {
@@ -717,24 +711,21 @@ class StGitDoc {
     }
 
     private async readSeries(reader: RepoReader) {
-        const [branch, upstream, { series, lines, gitHead, needRepair }, base] = await Promise.all([
+        const [branch, upstream, { series, entries, gitHead, needRepair }, base] = await Promise.all([
             reader.run("git", ["symbolic-ref", "--short", "HEAD"]),
             reader.run("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { inhibitLogging: true }),
             reader.readPatchSeries(),
             reader.run("stg", ["id", "--", "{base}"]),
         ]);
         const messagesBySha = new Map<string, string>();
-        if (lines.length) {
-            const output = await reader.run("git", ["show", "-s", "--format=%H%x00%B%x00", ...lines.map((line) => line.slice(3, 43))]);
+        if (entries.length) {
+            const output = await reader.run("git", ["show", "-s", "--format=%H%x00%B%x00", ...entries.map((entry) => entry.sha)]);
             const fields = output.split("\0");
             for (let i = 0; i + 1 < fields.length; i += 2) {
                 messagesBySha.set(fields[i].trim(), fields[i + 1]);
             }
         }
-        const patches = lines.map((line) => {
-            const sha = line.slice(3, 43);
-            return StGitPatch.fromSeries(line, messagesBySha.get(sha) ?? "", reader);
-        });
+        const patches = entries.map((entry) => StGitPatch.fromSeries(entry, messagesBySha.get(entry.sha) ?? "", reader));
         // Rows that are expanded are published with their files; the files of other rows are read when they are needed
         const shown = new Map(this.patches.map((patch) => [patch.rowId, patch]));
         await Promise.all(patches.filter((patch) => this.highlightPaths || shown.get(patch.rowId)?.isExpanded).map((patch) => patch.fetchDetails()));

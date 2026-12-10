@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { LatestLoad, RepoReader } from "../../repo-reader";
+import { LatestLoad, parseSeriesLine, RepoReader, SeriesEntry } from "../../repo-reader";
 
 suite("Repo-bound display loads", () => {
     const unexpectedError = (error: unknown) => {
@@ -73,14 +73,34 @@ suite("Repo-bound display loads", () => {
         assert.strictEqual(calls, 1);
     });
 
+    test("parses each field of a stg series line", () => {
+        const sha = "a".repeat(40);
+        // SHA-256 repositories have 64-character commit ids
+        const sha256 = "c".repeat(64);
+        const cases: [string, SeriesEntry][] = [
+            [` > ${sha} fix-bug # Fix #123 and #456`, { empty: false, status: ">", sha, name: "fix-bug", description: "Fix #123 and #456" }],
+            // Patch names cannot contain whitespace, but can contain `#`
+            [` - ${sha} a#b     # Hash in the name`, { empty: false, status: "-", sha, name: "a#b", description: "Hash in the name" }],
+            // A patch with an empty commit message
+            [`*+ ${sha} renamed         #`, { empty: true, status: "+", sha, name: "renamed", description: "" }],
+            // StGit 2.2 and later mark an empty patch with *, older versions with 0
+            [`0! ${sha} hidden # Hidden`, { empty: true, status: "!", sha, name: "hidden", description: "Hidden" }],
+            [` + ${sha256} sha256-patch # SHA-256 patch`, { empty: false, status: "+", sha: sha256, name: "sha256-patch", description: "SHA-256 patch" }],
+        ];
+        for (const [line, entry] of cases) {
+            assert.deepStrictEqual(parseSeriesLine(line), entry, line);
+        }
+        assert.throws(() => parseSeriesLine(`${sha} no-markers # No markers`), /Unexpected stg series line/);
+    });
+
     test("needs repair only when the top patch's commit is not HEAD", async () => {
         const head = "a".repeat(40);
         const other = "b".repeat(40);
-        const needRepair = async (series: string) => {
+        const needRepair = async (series: string, gitHead = head) => {
             const reader = new RepoReader(
                 { topLevelDir: "/repo" },
                 {
-                    run: async () => head,
+                    run: async () => gitHead,
                     runCommand: async () => ({ stdout: series, stderr: "", ecode: 0 }),
                 },
             );
@@ -90,6 +110,8 @@ suite("Repo-bound display loads", () => {
         // `*` in the first column marks an empty patch; the top marker stays in the second.
         assert.strictEqual(await needRepair(` + ${head} below # Below\n*> ${other} top # Top\n`), true);
         assert.strictEqual(await needRepair(` - ${other} popped # Popped\n`), false, "nothing is applied");
+        const sha256Head = "c".repeat(64);
+        assert.strictEqual(await needRepair(` > ${sha256Head} top # Top\n`, sha256Head), false, "SHA-256 commit ids are compared in full");
     });
 
     test("does not cache stdout from failed Git commands", async () => {

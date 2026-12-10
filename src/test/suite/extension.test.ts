@@ -8,10 +8,15 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { CommentDraft } from "../../comment-discard";
 import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
-import { RepoReader } from "../../repo-reader";
+import { parseSeriesLine, RepoReader } from "../../repo-reader";
 import { RepositoryInfo } from "../../repo";
 import { correspondingLine } from "../../stage-selection";
 import { formatCommitDescription, History, StGitPatch, WorkTree } from "../../stgit";
+
+// Builds a patch the way the patch list does, from one line of `stg series`
+function patchFromSeries(line: string, commitMessage: string, reader: RepoReader) {
+    return StGitPatch.fromSeries(parseSeriesLine(line), commitMessage, reader);
+}
 
 suite("Extension Test Suite", () => {
     vscode.window.showInformationMessage("Start all tests.");
@@ -77,38 +82,6 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(formatCommitDescription("Title", "Title\n\n   \n"), "Title");
     });
 
-    test("Preserves hashes in patch descriptions", () => {
-        const reader = new RepoReader(
-            { topLevelDir: "/repo" },
-            {
-                run: async () => "",
-                runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
-            },
-        );
-        const subject = "Fix #123 and #456";
-        const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} fix-bug # ${subject}`, `${subject}\n`, reader);
-        assert.strictEqual(patch.description, subject);
-        // As `stg series --description` lists a patch with an empty commit message, which the pane marks
-        const unnamed = StGitPatch.fromSeries(`*+ ${"a".repeat(40)} renamed         #`, "", reader);
-        assert.strictEqual(unnamed.description, "");
-        assert.strictEqual(unnamed.label, "renamed");
-    });
-
-    test("Recognizes empty patches by the marker of any StGit version", () => {
-        const reader = new RepoReader(
-            { topLevelDir: "/repo" },
-            {
-                run: async () => "",
-                runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
-            },
-        );
-        // StGit 2.5 marks an empty patch with *, where its help and older versions use 0
-        for (const marker of ["*", "0"]) {
-            assert.strictEqual(StGitPatch.fromSeries(`${marker}+ ${"a".repeat(40)} empty # Empty`, "Empty\n", reader).empty, true, marker);
-        }
-        assert.strictEqual(StGitPatch.fromSeries(` + ${"a".repeat(40)} full # Full`, "Full\n", reader).empty, false);
-    });
-
     test("Keeps patch row identity stable across applied, popped and refreshed series entries", () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
@@ -117,10 +90,10 @@ suite("Extension Test Suite", () => {
                 runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
             },
         );
-        const applied = StGitPatch.fromSeries(` > ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
-        const popped = StGitPatch.fromSeries(` - ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
-        const refreshed = StGitPatch.fromSeries(` + ${"b".repeat(40)} fix-identity # Updated subject`, "Updated subject\n", reader);
-        const other = StGitPatch.fromSeries(` > ${"a".repeat(40)} other-patch # Fix identity`, "Fix identity\n", reader);
+        const applied = patchFromSeries(` > ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
+        const popped = patchFromSeries(` - ${"a".repeat(40)} fix-identity # Fix identity`, "Fix identity\n", reader);
+        const refreshed = patchFromSeries(` + ${"b".repeat(40)} fix-identity # Updated subject`, "Updated subject\n", reader);
+        const other = patchFromSeries(` > ${"a".repeat(40)} other-patch # Fix identity`, "Fix identity\n", reader);
         assert.strictEqual(applied.kind, "+");
         assert.strictEqual(popped.kind, "-");
         assert.strictEqual(applied.rowId, "P:fix-identity");
@@ -145,8 +118,8 @@ suite("Extension Test Suite", () => {
             },
         );
         const sha = "a".repeat(40);
-        const first = StGitPatch.fromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
-        const reloaded = StGitPatch.fromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const first = patchFromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const reloaded = patchFromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
         const history = new History(reader, sha, "Committed patch");
         await Promise.all([first.fetchDetails(), reloaded.fetchDetails(), history.fetchDetails()]);
         assert.strictEqual(calls.length, 1);
@@ -155,7 +128,7 @@ suite("Extension Test Suite", () => {
         assert.notStrictEqual(first.deltas[0], history.deltas[0]);
 
         const refreshedSha = "b".repeat(40);
-        const refreshed = StGitPatch.fromSeries(` > ${refreshedSha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const refreshed = patchFromSeries(` > ${refreshedSha} cached-patch # Cached patch`, "Cached patch\n", reader);
         await refreshed.fetchDetails();
         assert.strictEqual(calls.length, 2);
         assert.strictEqual(calls[1][calls[1].length - 1], refreshedSha);
@@ -173,7 +146,7 @@ suite("Extension Test Suite", () => {
                         : { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 },
             },
         );
-        const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} retry-patch # Retry patch`, "Retry patch\n", reader);
+        const patch = patchFromSeries(` > ${"a".repeat(40)} retry-patch # Retry patch`, "Retry patch\n", reader);
         await assert.rejects(patch.fetchDetails(), /read failed/);
         await patch.fetchDetails();
         assert.strictEqual(attempts, 2);
@@ -192,7 +165,7 @@ suite("Extension Test Suite", () => {
                         : { stdout: `:100644 100644 ${"c".repeat(40)} ${"d".repeat(40)} M\0file.txt\0`, stderr: "", ecode: 0 },
             },
         );
-        const patch = StGitPatch.fromSeries(` > ${"a".repeat(40)} expand-patch # Expand patch`, "Expand patch\n", reader);
+        const patch = patchFromSeries(` > ${"a".repeat(40)} expand-patch # Expand patch`, "Expand patch\n", reader);
         const failed = patch.toggleExpanded();
         assert.strictEqual(patch.isExpanded, true);
         await assert.rejects(failed, /read failed/);
@@ -214,7 +187,7 @@ suite("Extension Test Suite", () => {
                 },
             },
         );
-        const series = (sha: string) => StGitPatch.fromSeries(` > ${sha} reloaded-patch # Reloaded patch`, "Reloaded patch\n", reader);
+        const series = (sha: string) => patchFromSeries(` > ${sha} reloaded-patch # Reloaded patch`, "Reloaded patch\n", reader);
         let redrawn = 0;
         const shown = series(oldSha);
 
@@ -253,7 +226,7 @@ suite("Extension Test Suite", () => {
 
     test("Leaving a file list closes it only if entering it expanded the row, even after reload", async () => {
         const reader = new RepoReader({ topLevelDir: "/repo" }, { run: async () => "", runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }) });
-        const series = (sha: string) => StGitPatch.fromSeries(` > ${sha.repeat(40)} patch # Patch subject`, "Patch subject\n", reader);
+        const series = (sha: string) => patchFromSeries(` > ${sha.repeat(40)} patch # Patch subject`, "Patch subject\n", reader);
         const shown = series("a");
         shown.enterFileList();
         const reloaded = series("b");
@@ -289,12 +262,12 @@ suite("Extension Test Suite", () => {
             },
         );
         const sha = "a".repeat(40);
-        const unread = StGitPatch.fromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const unread = patchFromSeries(` > ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
         assert.strictEqual(unread.useCachedFiles(), false);
         assert.strictEqual(unread.deltas.length, 0);
 
         await reader.readCommitFiles(sha);
-        const reloaded = StGitPatch.fromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
+        const reloaded = patchFromSeries(` - ${sha} cached-patch # Cached patch`, "Cached patch\n", reader);
         assert.strictEqual(reloaded.useCachedFiles(), true);
         assert.strictEqual(reloaded.deltas[0].path, "file.txt");
         assert.strictEqual(reloaded.useCachedFiles(), false);
