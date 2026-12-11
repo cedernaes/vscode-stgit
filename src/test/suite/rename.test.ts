@@ -164,6 +164,47 @@ suite("Rename Test Suite", () => {
         }
     });
 
+    test("Diffs merge commits against their first parent", async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-merge-commit-"));
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+        const commitFile = async (file: string, contents: string) => {
+            await fs.writeFile(path.join(dir, file), contents);
+            git("add", "--", file);
+            git("commit", "-qm", `Add ${file}`);
+        };
+        try {
+            git("init", "-qb", "main");
+            git("config", "user.name", "Test");
+            git("config", "user.email", "test@example.org");
+            await commitFile("root.txt", "root contents\n");
+            git("branch", "side");
+            await commitFile("main.txt", "first parent only\n");
+            git("checkout", "-q", "side");
+            await commitFile("side.txt", "second parent line one\nsecond parent line two\n");
+            git("checkout", "-q", "main");
+            git("merge", "--no-ff", "-qm", "Merge side", "side");
+            const merge = git("rev-parse", "HEAD");
+
+            const repo = await RepositoryInfo.createForPath(dir);
+            assert.ok(repo);
+            RepositoryInfo.setSelectedRepo(repo);
+            const reader = new RepoReader(repo, { run, runCommand });
+            assert.deepStrictEqual(
+                Delta.fromDiff(await reader.readCommitFiles(merge)).map((delta) => delta.path),
+                ["side.txt"],
+            );
+            const provider = Object.create(DiffProvider.prototype) as DiffProvider;
+            const preview = await provider.provideDiff(vscode.Uri.from({ scheme: "stgit-diff", path: "/diff", fragment: `sha=${merge}` }));
+            assert.match(preview, /^\s*side\.txt\s+\|\s+2 \+\+$/m);
+            assert.match(preview, /^\+second parent line two$/m);
+            assert.doesNotMatch(preview, /main\.txt/);
+        } finally {
+            RepositoryInfo.setSelectedRepo(previousRepo);
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    });
+
     test("Lists moves separately until staged or committed", async () => {
         const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-rename-"));
         const previousRepo = await RepositoryInfo.getSelectedRepo();

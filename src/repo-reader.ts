@@ -47,7 +47,7 @@ export class RepoReader {
         if (pending) {
             return pending;
         }
-        const read = this.runCommand("git", ["diff-tree", "--find-renames", "-z", "--no-commit-id", "-r", sha])
+        const read = this.runCommand("git", ["diff-tree", "--diff-merges=first-parent", "--find-renames", "-z", "--no-commit-id", "-r", sha])
             .then((result) => {
                 if (result.ecode !== 0) {
                     throw new Error(result.stderr || `git diff-tree failed with exit code ${result.ecode}`);

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The `stgit` output channel no longer logs a failed `stg top` on every refresh while all patches are popped.
+- Merge commits in the history now list the files they changed compared with their first parent, as their diff already showed. They used to list no files.
 
 ## [2.2.0] - 2026-12-08
 
