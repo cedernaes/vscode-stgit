@@ -11,6 +11,7 @@ export const viewCommands = {
         "openDiffEditor",
         "showDiff",
         "openDiff",
+        "toggleReviewMode",
         "copyCommitSha",
         "help",
     ],

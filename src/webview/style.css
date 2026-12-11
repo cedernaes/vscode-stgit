@@ -297,15 +297,86 @@ tr.selected .mark {
     background: var(--vscode-button-background);
     color: var(--vscode-button-foreground);
 }
+:root:has(.review-details) {
+    --stgit-review-height: 50vh;
+    scroll-padding-bottom: var(--stgit-review-height);
+}
+#root:has(.review-details) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
+}
+#root:has(.review-details) header {
+    border-bottom-color: var(--vscode-focusBorder);
+}
+.file-count + .line-counts {
+    margin-left: 1ch;
+}
+.lines-added {
+    color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-terminal-ansiBrightGreen));
+}
+.lines-deleted {
+    color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-terminal-ansiBrightRed));
+}
+.review-details {
+    position: sticky;
+    bottom: 0;
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    box-sizing: border-box;
+    height: var(--stgit-review-height);
+    margin-top: auto;
+    border-top: 1px solid var(--vscode-focusBorder);
+    background: var(--vscode-editor-background);
+}
+.review-details h2 {
+    margin: 0;
+    padding: 5px 10px;
+    font-size: 1em;
+    background: var(--vscode-badge-background);
+    color: var(--vscode-badge-foreground);
+}
+.review-details h2 span {
+    margin-left: 1em;
+    font-weight: normal;
+}
+.review-content {
+    min-height: 0;
+    padding: 6px 10px;
+    overflow: auto;
+}
+.review-content pre {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: inherit;
+}
+.review-totals {
+    margin: 0.75em 0 0;
+}
 @media (max-width: 540px) {
-    th:nth-child(4),
-    td:nth-child(4) {
+    #root:not(:has(.review-details)) :is(th, td):nth-child(4) {
         display: none;
     }
     th:nth-child(2) {
         width: 80px;
     }
+    #root:has(.review-details) th:nth-child(2) {
+        width: 42px;
+    }
     header {
         padding: 8px;
+    }
+}
+@media (max-width: 320px) {
+    body:has(.review-details) {
+        padding-inline: 0;
+    }
+    #root:has(.review-details) .heading {
+        gap: 4px;
+    }
+    #root:has(.review-details) :is(th, td):nth-child(2) {
+        display: none;
     }
 }

@@ -114,6 +114,36 @@ suite("Repo-bound display loads", () => {
         assert.strictEqual(await needRepair(` > ${sha256Head} top # Top\n`, sha256Head), false, "SHA-256 commit ids are compared in full");
     });
 
+    test("Keeps commit files available when optional Review statistics are invalid", async () => {
+        const files = ":100644 100644 abc123 def456 M\0file.txt\0";
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) => ({ stdout: args.includes("--numstat") ? "invalid statistics\0" : files, stderr: "", ecode: 0 }),
+            },
+        );
+        const sha = "a".repeat(40);
+        await assert.rejects(reader.readCommitTotals(sha), /Invalid Git numstat record/);
+        assert.strictEqual(await reader.readCommitFiles(sha), files);
+    });
+
+    test("Reads Review totals even when the commit file list fails", async () => {
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async (_command, args) =>
+                    args.includes("--numstat")
+                        ? { stdout: "3\t2\ttext.txt\0-\t-\tbinary.dat\0", stderr: "", ecode: 0 }
+                        : { stdout: "", stderr: "could not read the commit file list", ecode: 1 },
+            },
+        );
+        const sha = "a".repeat(40);
+        await assert.rejects(reader.readCommitFiles(sha), /could not read the commit file list/);
+        assert.deepStrictEqual(await reader.readCommitTotals(sha), { files: 2, addedLines: 3, deletedLines: 2 });
+    });
+
     test("does not cache stdout from failed Git commands", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },

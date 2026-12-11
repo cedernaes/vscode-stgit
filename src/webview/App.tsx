@@ -1,7 +1,7 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "../stgit-webview";
-import type { StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
+import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "../stgit-webview";
 
 type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
@@ -43,7 +43,8 @@ function isFileLevelRow(row: HTMLTableRowElement): boolean {
 function pageTarget(rows: HTMLTableRowElement[], current: number, step: number): HTMLTableRowElement {
     const from = rows[current];
     const { top, height } = from.getBoundingClientRect();
-    const distance = Math.max(height, window.innerHeight - height);
+    const footerHeight = document.querySelector(".review-details")?.getBoundingClientRect().height ?? 0;
+    const distance = Math.max(height, window.innerHeight - height - footerHeight);
     // Expanded files can put the next top-level row more than a screen away. Still advance to it.
     for (let index = current + step; rows[index]; index += step) {
         const farther = rows[index + step];
@@ -60,6 +61,7 @@ function nothingFocused(): boolean {
 
 export function App() {
     const [state, setState] = useState<StGitViewState | null>(null);
+    const reviewing = !!state?.review;
     const [selected, setSelected] = useState<Selection>({ patchId: "I:" });
     const selectedRef = useRef(selected);
     const selectionVersion = useRef(0);
@@ -217,6 +219,12 @@ export function App() {
         focusOrigin.current = null;
     }, [state, selected]);
 
+    useLayoutEffect(() => {
+        if (reviewing && document.activeElement?.matches("tr[data-row].selected")) {
+            document.activeElement.scrollIntoView({ block: "nearest" });
+        }
+    }, [reviewing]);
+
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
             if (state?.editing && event.key === "Escape") {
@@ -324,6 +332,7 @@ export function App() {
         return () => window.removeEventListener("keydown", onKeyDown);
     }, [state?.editing, choose]);
 
+    const review = state?.review?.patchId === selected.patchId ? state.review : undefined;
     return (
         <>
             <ViewHeader
@@ -337,6 +346,17 @@ export function App() {
                 <PatchTable rows={state?.rows} selected={selected} choose={choose} />
             </FileCounts.Provider>
             {state?.editing && <Composer kind={state.editing.kind} />}
+            {state?.review && (
+                <section className="review-details" aria-labelledby="review-heading">
+                    <h2 id="review-heading">
+                        Review mode <span>Ctrl+R to exit</span>
+                    </h2>
+                    <div className="review-content" key={selected.patchId} tabIndex={0}>
+                        <ReviewTotals totals={review?.totals} unavailable={review?.totalsUnavailable} />
+                        <pre>{review?.text ?? "Loading commit details..."}</pre>
+                    </div>
+                </section>
+            )}
         </>
     );
 }
@@ -436,6 +456,27 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.empty === next.empty &&
         previous.highlighted === next.highlighted &&
         previous.noMessage === next.noMessage
+    );
+}
+
+function ReviewTotals({ totals, unavailable }: { totals?: StGitChangeTotals; unavailable?: boolean }) {
+    return (
+        <p className="review-totals">
+            {totals ? (
+                <>
+                    <span className="file-count">
+                        {totals.files} {totals.files === 1 ? "file" : "files"} changed
+                    </span>
+                    <span className="line-counts" title={`${totals.addedLines} lines added, ${totals.deletedLines} lines deleted`}>
+                        <span className="lines-added">+{totals.addedLines}</span> <span className="lines-deleted">-{totals.deletedLines}</span>
+                    </span>
+                </>
+            ) : unavailable ? (
+                "Change totals unavailable."
+            ) : (
+                "Loading change totals..."
+            )}
+        </p>
     );
 }
 

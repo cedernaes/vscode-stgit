@@ -4,7 +4,7 @@ import * as os from "os";
 import * as path from "path";
 import { execFileSync } from "child_process";
 import * as vscode from "vscode";
-import { Delta, WorkTree } from "../../stgit";
+import { Delta, History, Index, WorkTree } from "../../stgit";
 import { DiffProvider } from "../../diff-provider";
 import { RepositoryInfo } from "../../repo";
 import { RepoReader } from "../../repo-reader";
@@ -23,15 +23,11 @@ suite("Git diffs", () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
             {
-                run: async (_command, args) => {
+                run: async () => "",
+                runCommand: async (_command, args) => {
                     commands.push(args[0]);
-                    return diff;
+                    return { stdout: diff, stderr: "", ecode: 0 };
                 },
-                runCommand: async () => ({
-                    stdout: "",
-                    stderr: "",
-                    ecode: 0,
-                }),
             },
         );
         const workTree = new WorkTree(reader, false);
@@ -54,11 +50,11 @@ suite("Git diffs", () => {
             const reader = new RepoReader(
                 { topLevelDir: "/repo" },
                 {
-                    run: async (_command, args) => {
+                    run: async () => "",
+                    runCommand: async (_command, args) => {
                         commands.push(args[0]);
-                        return diff;
+                        return { stdout: diff, stderr: "", ecode: 0 };
                     },
-                    runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
                 },
             );
             const workTree = new WorkTree(reader, false);
@@ -83,6 +79,7 @@ suite("Git diffs", () => {
             git("init", "-q");
             git("config", "user.name", "Test");
             git("config", "user.email", "test@example.org");
+            git("config", "merge.conflictStyle", "merge");
             for (const name of ["a.txt", "b.txt", "z.txt"]) {
                 await fs.writeFile(path.join(dir, name), "base\n");
             }
@@ -115,6 +112,7 @@ suite("Git diffs", () => {
                     ["z.txt", "M"],
                 ],
             );
+            assert.deepStrictEqual(conflicted.lineCounts, { addedLines: 6, deletedLines: 2 });
 
             await fs.writeFile(path.join(dir, "b.txt"), "resolved\n");
             git("add", "--", "b.txt");
@@ -164,6 +162,95 @@ suite("Git diffs", () => {
         }
     });
 
+    test("Reports separate staged and unstaged totals, including zero when the worktree is clean", async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-live-totals-"));
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
+        const tracked = path.join(dir, "tracked.txt");
+        const reader = new RepoReader({ topLevelDir: dir }, { run, runCommand });
+        try {
+            git("init", "-q");
+            git("config", "user.name", "Test");
+            git("config", "user.email", "test@example.org");
+            await fs.writeFile(tracked, "before\n");
+            git("add", "tracked.txt");
+            const firstIndex = new Index(reader);
+            await firstIndex.fetchDetails();
+            assert.deepStrictEqual(firstIndex.lineCounts, { addedLines: 1, deletedLines: 0 });
+            git("commit", "-qm", "initial");
+
+            await fs.writeFile(tracked, "staged one\nstaged two\n");
+            git("add", "tracked.txt");
+            await fs.appendFile(tracked, "unstaged one\nunstaged two\nunstaged three\n");
+            await fs.writeFile(path.join(dir, "untracked.txt"), "untracked line\n");
+
+            const index = new Index(reader);
+            const workTree = new WorkTree(reader, true);
+            await Promise.all([index.fetchDetails(), workTree.fetchDetails()]);
+            assert.strictEqual(index.deltas.length, 1);
+            assert.deepStrictEqual(index.lineCounts, { addedLines: 2, deletedLines: 1 });
+            assert.strictEqual(workTree.deltas.length, 2);
+            assert.deepStrictEqual(workTree.lineCounts, { addedLines: 3, deletedLines: 0 });
+
+            git("add", "tracked.txt");
+            const cleanWorkTree = new WorkTree(reader, false);
+            await cleanWorkTree.fetchDetails();
+            assert.strictEqual(cleanWorkTree.deltas.length, 0);
+            assert.deepStrictEqual(cleanWorkTree.lineCounts, { addedLines: 0, deletedLines: 0 });
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test("Counts text lines across a commit and keeps renamed and binary files in its breakdown", async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-numstat-"));
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        const oldName = "before\tname.txt";
+        const newName = "after\tname.txt";
+        try {
+            git("init", "-q");
+            git("config", "user.name", "Test");
+            git("config", "user.email", "test@example.org");
+            await fs.writeFile(path.join(dir, oldName), "unchanged\n".repeat(30));
+            await fs.writeFile(path.join(dir, "other.txt"), "removed line\n");
+            git("add", ".");
+            git("commit", "-qm", "initial");
+            const root = git("rev-parse", "HEAD");
+
+            await fs.rename(path.join(dir, oldName), path.join(dir, newName));
+            await fs.appendFile(path.join(dir, newName), "first added line\nsecond added line\n");
+            await fs.writeFile(path.join(dir, "other.txt"), "replacement line\n");
+            await fs.writeFile(path.join(dir, "binary.dat"), Buffer.from([0, 1, 2]));
+            git("add", "-A");
+            git("commit", "-qm", "mixed changes");
+            const sha = git("rev-parse", "HEAD");
+
+            const repo = await RepositoryInfo.createForPath(dir);
+            assert.ok(repo);
+            RepositoryInfo.setSelectedRepo(repo);
+            const reader = new RepoReader(repo, { run, runCommand });
+            const patch = new History(reader, sha, "mixed changes");
+            await patch.fetchDetails();
+            assert.strictEqual(patch.deltas.length, 3);
+            assert.deepStrictEqual(await reader.readCommitTotals(sha), { files: 3, addedLines: 3, deletedLines: 1 });
+            assert.strictEqual(patch.deltas.find((file) => file.path === oldName)?.destPath, newName);
+            assert.strictEqual(patch.deltas.find((file) => file.path === "binary.dat")?.kind, "A");
+
+            const provider = Object.create(DiffProvider.prototype) as DiffProvider;
+            const fileDiff = async (fragment: string) => provider.provideDiff(vscode.Uri.from({ scheme: "stgit-diff", path: "/diff", fragment }));
+            assert.match(await fileDiff(`sha=${root},file=other.txt`), /^\+removed line$/m);
+            const renameDiff = await fileDiff(`sha=${sha},file=${oldName},dest=${newName}`);
+            assert.match(renameDiff, /^\+second added line$/m);
+            assert.doesNotMatch(renameDiff, /replacement line|binary.dat/);
+            const otherDiff = await fileDiff(`sha=${sha},file=other.txt`);
+            assert.match(otherDiff, /^\+replacement line$/m);
+            assert.doesNotMatch(otherDiff, /second added line|binary.dat/);
+        } finally {
+            RepositoryInfo.setSelectedRepo(previousRepo);
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    });
+
     test("Diffs merge commits against their first parent", async () => {
         const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-merge-commit-"));
         const previousRepo = await RepositoryInfo.getSelectedRepo();
@@ -194,6 +281,7 @@ suite("Git diffs", () => {
                 Delta.fromDiff(await reader.readCommitFiles(merge)).map((delta) => delta.path),
                 ["side.txt"],
             );
+            assert.deepStrictEqual(await reader.readCommitTotals(merge), { files: 1, addedLines: 2, deletedLines: 0 });
             const provider = Object.create(DiffProvider.prototype) as DiffProvider;
             const preview = await provider.provideDiff(vscode.Uri.from({ scheme: "stgit-diff", path: "/diff", fragment: `sha=${merge}` }));
             assert.match(preview, /^\s*side\.txt\s+\|\s+2 \+\+$/m);
@@ -226,6 +314,7 @@ suite("Git diffs", () => {
                 Delta.fromDiff(await reader.readCommitFiles(root)).map((delta) => delta.path),
                 ["root.txt"],
             );
+            assert.deepStrictEqual(await reader.readCommitTotals(root), { files: 1, addedLines: 1, deletedLines: 0 });
             const provider = Object.create(DiffProvider.prototype) as DiffProvider;
             const preview = (fragment: string) => provider.provideDiff(vscode.Uri.from({ scheme: "stgit-diff", path: "/diff", fragment }));
             assert.match(await preview(`sha=${root}`), /^\+root contents$/m);

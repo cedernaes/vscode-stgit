@@ -1,4 +1,5 @@
 import type { run, runCommand } from "./util";
+import type { StGitChangeTotals } from "./stgit-webview";
 
 const COMMIT_FILE_CACHE_LIMIT = 500;
 
@@ -6,6 +7,29 @@ const COMMIT_FILE_CACHE_LIMIT = 500;
 // a root commit against the empty tree.
 export function commitDiffArgs(sha: string, ...options: string[]): string[] {
     return ["diff-tree", "--no-commit-id", "-r", "--root", "--diff-merges=first-parent", "--find-renames", ...options, sha];
+}
+
+// Adds up `git diff --numstat -z` output. A binary file counts as a changed file without lines.
+export function numstatTotals(output: string): StGitChangeTotals {
+    const totals = { files: 0, addedLines: 0, deletedLines: 0 };
+    const fields = output.split("\0");
+    for (let i = 0; fields[i];) {
+        const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(fields[i++]);
+        if (!match) {
+            throw new Error("Invalid Git numstat record");
+        }
+        const [, added, deleted, path] = match;
+        // With -z, renames put the old and new names after an empty path field.
+        if (!path && (!fields[i++] || !fields[i++])) {
+            throw new Error("Incomplete rename in Git numstat");
+        }
+        totals.files++;
+        if (added !== "-" && deleted !== "-") {
+            totals.addedLines += Number(added);
+            totals.deletedLines += Number(deleted);
+        }
+    }
+    return totals;
 }
 
 export interface SeriesEntry {
@@ -63,6 +87,18 @@ export class RepoReader {
 
     cachedCommitFiles(sha: string): string | undefined {
         return this.commitFiles.get(sha);
+    }
+
+    async readDiff(args: string[]): Promise<string> {
+        const result = await this.runCommand("git", args);
+        if (result.ecode !== 0) {
+            throw new Error(result.stderr || `git ${args[0]} failed with exit code ${result.ecode}`);
+        }
+        return result.stdout;
+    }
+
+    async readCommitTotals(sha: string): Promise<StGitChangeTotals> {
+        return numstatTotals(await this.readDiff(commitDiffArgs(sha, "--numstat", "-z")));
     }
 
     readCommitFiles(sha: string): Promise<string> {

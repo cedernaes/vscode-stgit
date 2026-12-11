@@ -7,7 +7,7 @@ import { commands, window, workspace } from "vscode";
 import { formatUpstream } from "./branch-label";
 import { confirmCommentDiscard } from "./comment-discard";
 import { getStGitConfig } from "./config";
-import { openAndShowDiffDocument, refreshDiff } from "./diff-provider";
+import { openAndShowDiffDocument, openDiffDocument, refreshDiff } from "./diff-provider";
 import { EditorLayout, addColumnOnRight } from "./editor-layout";
 import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
 import { uncommitFiles } from "./git";
@@ -15,10 +15,10 @@ import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./mess
 import { MutationGate } from "./mutation-gate";
 import { templateMessage, templateMessageLine } from "./patch-template";
 import { RepositoryInfo } from "./repo";
-import { RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo-reader";
+import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
-import { isStGitSelection, nextMarkablePatchId, StGitFileMotion, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import { isStGitSelection, nextMarkablePatchId, StGitChangeTotals, StGitFileMotion, StGitLineCounts, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
 import { run, runAndReportErrors, runCommand } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
@@ -118,8 +118,18 @@ export class Delta {
         return this.status;
     }
     static fromDiff(diffOutput: string): Delta[] {
+        return Delta.fromRawDiff(diffOutput).deltas;
+    }
+    // `git diff --raw --numstat -z` prints the numstat records after the raw ones
+    static fromDiffWithLineCounts(diffOutput: string): { deltas: Delta[]; lineCounts: StGitLineCounts } {
+        const { deltas, numstat } = Delta.fromRawDiff(diffOutput);
+        const { addedLines, deletedLines } = numstatTotals(numstat);
+        return { deltas, lineCounts: { addedLines, deletedLines } };
+    }
+    private static fromRawDiff(diffOutput: string): { deltas: Delta[]; numstat: string } {
         const entries: Delta[] = [];
-        for (let s = diffOutput; ;) {
+        let s = diffOutput;
+        while (s.startsWith(":")) {
             const i0 = s.indexOf("\0");
             const spec = s.slice(1, i0);
             const [sMode, dMode, srcSha, destSha, status] = spec.split(" ");
@@ -142,7 +152,7 @@ export class Delta {
             const kind: DeltaKind = status[0] in Delta.STATUS_MESSAGE ? (status[0] as DeltaKind) : "X";
             entries.push(new Delta(sMode, dMode, srcSha, destSha, kind, score, name, destName));
         }
-        return entries;
+        return { deltas: entries, numstat: s };
     }
 }
 
@@ -153,6 +163,7 @@ abstract class Patch {
     protected sha: string | null = null;
     private detailsFetcher: Promise<void> | null = null;
     private commitMessage: string | null = null;
+    private changeLineCounts?: StGitLineCounts;
 
     // Line number for this patch in the StGit window
     lineNum = 0;
@@ -175,6 +186,10 @@ abstract class Patch {
 
     get commitSha(): string | null {
         return this.sha;
+    }
+
+    get lineCounts() {
+        return this.changeLineCounts;
     }
 
     get isExpanded(): boolean {
@@ -205,6 +220,10 @@ abstract class Patch {
         this.deltas = Delta.fromDiff(files);
         this.detailsFetcher = Promise.resolve();
         return true;
+    }
+    setChanges(deltas: Delta[], lineCounts: StGitLineCounts) {
+        this.deltas = deltas;
+        this.changeLineCounts = lineCounts;
     }
     getLines(): string[] {
         const m = this.marked ? "*" : " ";
@@ -325,25 +344,26 @@ export class WorkTree extends Patch {
             .join("");
     }
     protected async doFetchDetails(): Promise<void> {
-        const result = await Promise.all([this.reader.run("git", ["diff", "--raw", "--no-renames", "-z"]), this.fetchUnknownFiles()]);
+        const [tracked, untracked] = await Promise.all([this.reader.readDiff(["diff", "--raw", "--numstat", "--no-renames", "-z"]), this.fetchUnknownFiles()]);
+        const { deltas, lineCounts } = Delta.fromDiffWithLineCounts(tracked);
         const byPath = new Map<string, Delta>();
-        for (const delta of Delta.fromDiff(result.join(""))) {
+        for (const delta of [...deltas, ...Delta.fromDiff(untracked)]) {
             if (!byPath.has(delta.path) || delta.conflict) {
                 byPath.set(delta.path, delta);
             }
         }
-        this.deltas = [...byPath.values()];
+        this.setChanges([...byPath.values()], lineCounts);
     }
 }
 
-class Index extends Patch {
+export class Index extends Patch {
     constructor(reader: RepoReader) {
         super(reader, "Index", "", "I", false);
         this.expanded = "kept";
     }
     protected async doFetchDetails(): Promise<void> {
-        const tree = await this.reader.run("git", ["diff-index", ...RENAMEOPTS, "-z", "--cached", "HEAD"]);
-        const deltas = Delta.fromDiff(tree);
+        const tree = await this.reader.readDiff(["diff", "--cached", "--raw", "--numstat", "--no-abbrev", ...RENAMEOPTS, "-z"]);
+        const { deltas, lineCounts } = Delta.fromDiffWithLineCounts(tree);
 
         // Fetch information about index stages
         if (deltas.some((x) => x.conflict)) {
@@ -365,7 +385,7 @@ class Index extends Patch {
                 d.attachIndexStageInfo(indexStageInfo);
             }
         }
-        this.deltas = deltas;
+        this.setChanges(deltas, lineCounts);
     }
 }
 
@@ -487,6 +507,10 @@ class StGitDoc {
     private baseSha: string | null = null;
 
     private editing: { kind: "create" | "edit"; initialBody: string; patch: Patch | null; editor: MessageEditor } | null = null;
+    private reviewing = false;
+    private changesLoadFailed?: true;
+    private reviewDetails: { sha: string; reader: RepoReader; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | undefined;
+    private reviewPreview: { uri: string; reader: RepoReader } | undefined;
 
     private get mainViewColumn(): vscode.ViewColumn {
         return paneViewColumn(this.panel) ?? vscode.ViewColumn.One;
@@ -501,7 +525,13 @@ class StGitDoc {
         this.displayLoads = new RepoDisplayLoads(
             repo,
             { run, runCommand },
-            (kind, error) => log(`StGit ${kind} reload failed:`, String(error)),
+            (kind, error) => {
+                log(`StGit ${kind} reload failed:`, String(error));
+                if (kind === "changes") {
+                    this.changesLoadFailed = true;
+                    this.notifyDirty();
+                }
+            },
             (loading) => {
                 this.loading = loading;
                 this.notifyDirty();
@@ -572,9 +602,16 @@ class StGitDoc {
             patch.enterFileList();
         }
         this.selectedRow = emptyList ? { patchId, emptyList } : { patchId, path };
+        if (this.reviewing) {
+            void this.updateReview();
+            if (previous.patchId !== patchId) {
+                this.notifyDirty();
+            }
+        }
     }
 
     get viewState(): StGitViewState {
+        const reviewingChanges = this.selectedRow.patchId === this.index.rowId || this.selectedRow.patchId === this.workTree.rowId;
         return {
             branch: `${this.branchName ?? this.baseSha?.slice(0, 16) ?? "<unknown>"}${this.upstreamString}`,
             submodule: this.relativePathFromRoot,
@@ -590,6 +627,14 @@ class StGitDoc {
             selectionVersion: this.selectionVersion,
             loading: this.running || this.loading,
             editing: this.editing && { kind: this.editing.kind },
+            review: this.reviewing
+                ? {
+                      patchId: this.selectedRow.patchId,
+                      text: this.reviewText(),
+                      totals: this.reviewTotals(),
+                      totalsUnavailable: reviewingChanges ? this.changesLoadFailed : this.reviewDetails?.totalsUnavailable,
+                  }
+                : null,
             rows: this.patches.map((patch) => ({
                 id: patch.rowId,
                 kind: patch.kind,
@@ -650,6 +695,7 @@ class StGitDoc {
         this.popped = [];
         this.index = new Index(this.reader);
         this.workTree = new WorkTree(this.reader, this.unknownFilesVisible);
+        this.changesLoadFailed = undefined;
         this.selectedRow = { patchId: this.index.rowId };
         this.baseSha = null;
         this.branchName = null;
@@ -660,6 +706,7 @@ class StGitDoc {
         this.stgMissing = false;
         this.branchInitialized = true;
         this.highlightPaths = null;
+        void this.updateReview();
         this.notifyDirty();
         this.navigate({ patchId: this.index.rowId }, this.selectionVersion);
         this.reload();
@@ -697,6 +744,7 @@ class StGitDoc {
                 this.history = state.history;
                 this.loadedHistorySize = state.historySize;
                 this.needRepair = state.needRepair;
+                void this.updateReview();
                 this.notifyDirty();
             },
             (state) => [...state.patches, ...state.history.slice().reverse()].flatMap((patch) => (patch.commitSha ? [patch.commitSha] : [])),
@@ -760,6 +808,8 @@ class StGitDoc {
                 state.workTree.inherit(this.workTree, this.notifyDirty);
                 this.index = state.index;
                 this.workTree = state.workTree;
+                this.changesLoadFailed = undefined;
+                void this.updateReview(true);
                 this.notifyDirty();
             },
         );
@@ -776,11 +826,11 @@ class StGitDoc {
     }
     async refresh(extraArgs: string[] = []) {
         if (this.index.deltas.length) {
-            this.index.deltas = [];
+            this.index.setChanges([], { addedLines: 0, deletedLines: 0 });
             this.notifyDirty();
             await run("stg", ["refresh", "--index", ...extraArgs]);
         } else {
-            this.workTree.deltas = [];
+            this.workTree.setChanges([], { addedLines: 0, deletedLines: 0 });
             this.notifyDirty();
             await run("stg", ["refresh", ...extraArgs]);
         }
@@ -877,6 +927,8 @@ class StGitDoc {
         const onClose = (saved: string) => void this.runMutation(() => this.messageEditorClosed(editor, saved));
         const editor = new MessageEditor(body, this.panel, onClose, templateMessageLine(body));
         this.editing = { kind, initialBody: body, patch: editPatch, editor };
+        this.reviewing = false;
+        void this.updateReview();
         void commands.executeCommand("setContext", "stgitEditing", true);
         this.notifyDirty();
         await editor.open();
@@ -1109,54 +1161,169 @@ class StGitDoc {
         const mode = modes[labels.indexOf(s)].mode;
         return `,diffmode=${mode}`;
     }
+    private diffUri(patch: Patch, delta: Delta | null, mergeMode = ""): vscode.Uri {
+        const sha = patch.commitSha;
+        const dest = delta?.destPath ? `,dest=${delta.destPath}` : "";
+        let spec: string;
+        if (sha) {
+            const label = `diff-${sha.slice(0, 5)}`;
+            spec = delta ? `${label}-${delta.path}#sha=${sha},file=${delta.path}${dest}` : `${label}#sha=${sha}`;
+        } else if (patch.kind === "I") {
+            spec = delta ? `diff-index-${delta.path}#index,file=${delta.path}${dest}${mergeMode}` : "diff-index#index";
+        } else if (patch.kind === "W") {
+            spec = delta ? `diff-${delta.path}#file=${delta.path}` : "diff-work-tree";
+        } else {
+            throw new Error(`Missing commit SHA for ${patch.rowId}`);
+        }
+        return vscode.Uri.parse(`stgit-diff:///${spec}`);
+    }
     async showDiffWithOpts(opts: { preserveFocus: boolean }) {
-        const delta = this.curChange;
         const patch = this.curPatch;
-        const sha = await patch?.getSha();
-        let spec: string | null = null;
-        let invariant = false;
-        if (patch && sha) {
-            const s = `${sha.slice(0, 5)}`;
-            if (delta) {
-                spec = `diff-${s}-${delta.path}#sha=${sha},file=${delta.path}` + (delta.destPath ? `,dest=${delta.destPath}` : "");
-            } else {
-                spec = `diff-${s}#sha=${sha}`;
-            }
-            invariant = true; // Diff contents never changes
-        } else if (patch?.kind === "I") {
-            if (delta) {
-                const m = await this.selectMergeDiffMode(delta);
-                if (m === null) {
-                    return;
-                }
-                spec = `diff-index-${delta.path}#index,file=${delta.path}` + (delta.destPath ? `,dest=${delta.destPath}` : "") + m;
-            } else {
-                spec = `diff-index#index`;
-            }
-        } else if (patch?.kind === "W") {
-            if (delta) {
-                spec = `diff-${delta.path}#file=${delta.path}`;
-            } else {
-                spec = `diff-work-tree`;
-            }
+        if (!patch) {
+            return;
         }
-        if (spec) {
-            const uri = vscode.Uri.parse(`stgit-diff:///${spec}`);
-            // If the uri is already open, we must force a refresh
-            if (!invariant) {
-                refreshDiff(uri);
-            }
-            await openAndShowDiffDocument(uri, {
-                viewColumn: await this.diffViewColumn(),
-                preserveFocus: opts.preserveFocus,
-            });
+        const delta = this.curChange;
+        const sha = await patch.getSha();
+        const mergeMode = patch.kind === "I" && delta ? await this.selectMergeDiffMode(delta) : "";
+        if (mergeMode === null) {
+            return;
         }
+        const uri = this.diffUri(patch, delta, mergeMode);
+        if (!sha) {
+            refreshDiff(uri);
+        }
+        await openAndShowDiffDocument(uri, {
+            viewColumn: await this.diffViewColumn(),
+            preserveFocus: opts.preserveFocus,
+        });
     }
     showDiff() {
         return this.showDiffWithOpts({ preserveFocus: true });
     }
     openDiff() {
         return this.showDiffWithOpts({ preserveFocus: false });
+    }
+    async toggleReviewMode() {
+        if (this.editing) {
+            info("Finish or cancel the commit message before entering Review mode.");
+            return;
+        }
+        this.reviewing = !this.reviewing;
+        const updating = this.updateReview();
+        this.notifyDirty();
+        await updating;
+    }
+    private reviewText(): string {
+        const patch = this.curPatch;
+        if (patch?.kind === "I" || patch?.kind === "W") {
+            return `No commit message for ${patch.kind === "I" ? "staged" : "unstaged"} changes.`;
+        }
+        const details = this.reviewDetails;
+        return details && details.sha === patch?.commitSha ? details.text : "Loading commit details...";
+    }
+    private reviewTotals(): StGitChangeTotals | undefined {
+        const patch = this.curPatch;
+        if (patch?.kind === "I" || patch?.kind === "W") {
+            return patch.lineCounts && { files: patch.deltas.length, ...patch.lineCounts };
+        }
+        const details = this.reviewDetails;
+        return details && details.sha === patch?.commitSha ? details.totals : undefined;
+    }
+    private async loadReviewDetails(patch: Patch | null) {
+        const sha = patch?.commitSha;
+        if (!patch || !sha) {
+            this.reviewDetails = undefined;
+            return;
+        }
+        const reader = this.reader;
+        if (this.reviewDetails?.sha === sha && this.reviewDetails.reader === reader) {
+            return;
+        }
+        const details: NonNullable<typeof this.reviewDetails> = { sha, reader, text: "Loading commit details..." };
+        this.reviewDetails = details;
+        const isCurrent = () => !this.disposed && this.reviewDetails === details;
+        void reader.readCommitTotals(sha).then(
+            (totals) => {
+                details.totals = totals;
+                if (isCurrent()) {
+                    this.notifyDirty();
+                }
+            },
+            (error) => {
+                log(`StGit could not load review totals for ${sha}:`, String(error));
+                details.totalsUnavailable = true;
+                if (isCurrent()) {
+                    this.notifyDirty();
+                }
+            },
+        );
+        void patch.fetchDetails().then(
+            () => {
+                if (isCurrent()) {
+                    // A reload may have replaced the selected row while its files were being read.
+                    this.curPatch?.useCachedFiles();
+                    this.notifyDirty();
+                }
+            },
+            (error) => log(`StGit could not load review files for ${sha}:`, String(error)),
+        );
+        try {
+            const result = await reader.runCommand("git", ["show", "-s", "--format=fuller", "--no-color", "--no-notes", sha], { trim: false });
+            if (result.ecode !== 0) {
+                throw new Error(result.stderr || `git show failed with exit code ${result.ecode}`);
+            }
+            details.text = result.stdout;
+        } catch (error) {
+            log("StGit could not load commit details:", String(error));
+            details.text = "Could not load commit details. See the StGit output for more information.";
+        }
+        if (isCurrent()) {
+            this.notifyDirty();
+        }
+    }
+    async updateReview(refreshChanges = false) {
+        const patch = this.reviewing ? this.curPatch : null;
+        const sha = patch?.commitSha ?? null;
+        void this.loadReviewDetails(patch);
+        if (!patch || !this.panel.active) {
+            this.reviewPreview = undefined;
+            return;
+        }
+        const path = this.selectedRow.path;
+        const delta = patch.deltas.find((change) => change.path === path) ?? null;
+        if (path !== undefined && !delta) {
+            this.reviewPreview = undefined;
+            return;
+        }
+        // Preview conflicts without opening the quick pick used by the manual diff command.
+        const uri = this.diffUri(patch, delta, delta?.conflict ? ",diffmode=2" : "");
+        const preview = { uri: uri.toString(), reader: this.reader };
+        if (this.reviewPreview?.uri === preview.uri && this.reviewPreview.reader === preview.reader) {
+            if (refreshChanges && !sha) {
+                refreshDiff(uri);
+            }
+            return;
+        }
+        this.reviewPreview = preview;
+        const isCurrent = () => !this.disposed && this.reviewPreview === preview && this.panel.active;
+        try {
+            if (!sha) {
+                refreshDiff(uri);
+            }
+            const document = await openDiffDocument(uri);
+            if (!isCurrent()) {
+                return;
+            }
+            const viewColumn = await this.diffViewColumn();
+            if (isCurrent()) {
+                await window.showTextDocument(document, { viewColumn, preview: true, preserveFocus: true });
+            }
+        } catch (error) {
+            if (!this.disposed && this.reviewPreview === preview) {
+                this.reviewPreview = undefined;
+                void window.showErrorMessage(`StGit could not open the review diff: ${error}`);
+            }
+        }
     }
     async help() {
         await vscode.commands.executeCommand("workbench.action.quickOpen", ">StGit: ");
@@ -1378,6 +1545,7 @@ class StGitDoc {
         }
         const file = motion === "previous" ? destination.deltas.at(-1) : destination.deltas[0];
         this.selectedRow = motion === "leave" ? { patchId: destinationId } : file ? { patchId: destinationId, path: file.path } : { patchId: destinationId, emptyList: true };
+        void this.updateReview();
         this.navigate(this.selectedRow, selectionVersion, true);
         this.notifyDirty();
     }
@@ -1683,6 +1851,7 @@ class StGitMode {
             cmd("openDiffEditor", () => this.stgit?.openDiffEditor()),
             cmd("showDiff", () => this.stgit?.showDiff()),
             cmd("openDiff", () => this.stgit?.openDiff()),
+            cmd("toggleReviewMode", () => this.stgit?.toggleReviewMode()),
             cmd("setHistorySize", () => this.stgit?.setHistorySize()),
             cmd("commitOrUncommitPatches", () => this.stgit?.commitOrUncommitPatches()),
             cmd("commitPatch", () => this.stgit?.commitPatch()),
@@ -1774,8 +1943,12 @@ class StGitMode {
             );
             panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(panel, message));
             panel.onDidChangeViewState(() => {
-                if (panel.visible && this.stgit?.panel === panel) {
-                    void panel.webview.postMessage({ type: "render", state: this.stgit.viewState });
+                const doc = this.stgit;
+                if (doc?.panel === panel) {
+                    void doc.updateReview();
+                    if (panel.visible) {
+                        void panel.webview.postMessage({ type: "render", state: doc.viewState });
+                    }
                 }
             });
             panel.onDidDispose(() => {

@@ -228,6 +228,11 @@
                 "title": "Show Diff and Switch Focus"
             },
             {
+                "command": "stgit.toggleReviewMode",
+                "category": "StGit",
+                "title": "Toggle Review Mode"
+            },
+            {
                 "command": "stgit.markPatch",
                 "category": "StGit",
                 "title": "Mark Patch at Point"
@@ -668,6 +673,11 @@
             {
                 "key": "=",
                 "command": "stgit.showDiff",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+r",
+                "command": "stgit.toggleReviewMode",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
