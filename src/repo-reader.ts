@@ -2,6 +2,12 @@ import type { run, runCommand } from "./util";
 
 const COMMIT_FILE_CACHE_LIMIT = 500;
 
+// The file list and the diff of a commit use the same comparison: a merge commit against its first parent,
+// a root commit against the empty tree.
+export function commitDiffArgs(sha: string, ...options: string[]): string[] {
+    return ["diff-tree", "--no-commit-id", "-r", "--root", "--diff-merges=first-parent", "--find-renames", ...options, sha];
+}
+
 export class RepoReader {
     readonly cwd: string;
     private readonly commitFiles = new Map<string, string>();
@@ -47,7 +53,7 @@ export class RepoReader {
         if (pending) {
             return pending;
         }
-        const read = this.runCommand("git", ["diff-tree", "--diff-merges=first-parent", "--find-renames", "-z", "--no-commit-id", "-r", sha])
+        const read = this.runCommand("git", commitDiffArgs(sha, "-z"))
             .then((result) => {
                 if (result.ecode !== 0) {
                     throw new Error(result.stderr || `git diff-tree failed with exit code ${result.ecode}`);

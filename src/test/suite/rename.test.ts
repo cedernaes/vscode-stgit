@@ -205,6 +205,37 @@ suite("Rename Test Suite", () => {
         }
     });
 
+    test("Diffs root commits against the empty tree", async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-root-commit-"));
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: "pipe" }).trim();
+        try {
+            git("init", "-qb", "main");
+            git("config", "user.name", "Test");
+            git("config", "user.email", "test@example.org");
+            await fs.writeFile(path.join(dir, "root.txt"), "root contents\n");
+            git("add", "--", "root.txt");
+            git("commit", "-qm", "Add root.txt");
+            const root = git("rev-parse", "HEAD");
+
+            const repo = await RepositoryInfo.createForPath(dir);
+            assert.ok(repo);
+            RepositoryInfo.setSelectedRepo(repo);
+            const reader = new RepoReader(repo, { run, runCommand });
+            assert.deepStrictEqual(
+                Delta.fromDiff(await reader.readCommitFiles(root)).map((delta) => delta.path),
+                ["root.txt"],
+            );
+            const provider = Object.create(DiffProvider.prototype) as DiffProvider;
+            const preview = (fragment: string) => provider.provideDiff(vscode.Uri.from({ scheme: "stgit-diff", path: "/diff", fragment }));
+            assert.match(await preview(`sha=${root}`), /^\+root contents$/m);
+            assert.match(await preview(`sha=${root},file=root.txt`), /^\+root contents$/m);
+        } finally {
+            RepositoryInfo.setSelectedRepo(previousRepo);
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    });
+
     test("Lists moves separately until staged or committed", async () => {
         const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-rename-"));
         const previousRepo = await RepositoryInfo.getSelectedRepo();
