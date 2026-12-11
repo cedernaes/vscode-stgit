@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-11
+
 ### Added
 
 - Press `Ctrl+R` in StGit to enter _Review mode_ to make it easy to review patches or individual files. The lower half shows a commit summary (commit message and change totals), and the side pane shows the `git diff` for the currently selected file or patch.
