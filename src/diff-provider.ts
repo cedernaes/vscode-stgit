@@ -5,6 +5,7 @@
 import * as vscode from "vscode";
 import { workspace, commands, window } from "vscode";
 import { info } from "./extension";
+import { commitDiffArgs } from "./repo-reader";
 import { run, runCommand } from "./util";
 
 export class DiffProvider {
@@ -125,9 +126,9 @@ export class DiffProvider {
     async provideDiff(uri: vscode.Uri): Promise<string> {
         const args = uri.fragment.split(",").map((s) => (s + "=").split("=", 2) as [string, string]);
         const d = new Map(args);
-        const diffArgs: string[] = [];
         const index = d.has("index");
         const sha = d.get("sha");
+        const diffArgs = sha ? commitDiffArgs(sha, "-p") : ["diff"];
         const file = d.get("file");
         const dest = d.get("dest");
         const splits = d.get("splits");
@@ -154,9 +155,7 @@ export class DiffProvider {
         } else {
             if (index) {
                 diffArgs.push("--cached");
-            } else if (sha) {
-                diffArgs.push(`${sha}^`, sha);
-            } else {
+            } else if (!sha) {
                 diffArgs.push("-2");
             }
             if (sha && !file) {
@@ -166,7 +165,7 @@ export class DiffProvider {
                 diffArgs.push(...(dest ? ["--find-renames"] : []), "--", file, ...(dest ? [dest] : []));
             }
         }
-        const diff = await run("git", ["diff", ...diffArgs], noTrim);
+        const diff = await run("git", diffArgs, noTrim);
         const contents = header ? [await header, diff].join("\n") : diff;
         return this.applyHunkSplitting(contents, splits);
     }

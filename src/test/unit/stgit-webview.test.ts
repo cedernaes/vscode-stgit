@@ -35,6 +35,7 @@ suite("StGit view snapshots", () => {
             selectionVersion: 0,
             loading: false,
             editing: { kind: "create" },
+            review: null,
             fileCounts: {},
             rows: ["patch-a", "patch-b"].map((name) => ({
                 id: `+:${name}`,
@@ -80,6 +81,19 @@ suite("StGit view snapshots", () => {
         const previous = snapshot();
         assert.strictEqual(reconcileStGitViewState(null, previous), previous);
         assert.strictEqual(reconcileStGitViewState(previous, snapshot()), previous);
+    });
+
+    test("reuses equal Review totals and keeps the rows when the totals change", () => {
+        const reviewing = (addedLines: number): StGitViewState => ({
+            ...snapshot(),
+            review: { patchId: "+:patch-a", text: "Details", totals: { files: 1, addedLines, deletedLines: 0 } },
+        });
+        const previous = reviewing(4);
+        assert.strictEqual(reconcileStGitViewState(previous, reviewing(4)), previous);
+
+        const next = reconcileStGitViewState(previous, reviewing(5));
+        assert.deepStrictEqual(next.review?.totals, { files: 1, addedLines: 5, deletedLines: 0 });
+        assert.strictEqual(next.rows, previous.rows);
     });
 
     test("metadata-only updates preserve the table, selection and editing references", () => {
@@ -291,6 +305,7 @@ suite("StGit webview", () => {
                 selectionVersion: 0,
                 loading: true,
                 editing: null,
+                review: null,
                 fileCounts: {},
                 rows: [
                     {
@@ -440,6 +455,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: true,
             editing: null,
+            review: null,
             fileCounts: {},
             rows: [
                 {
@@ -583,6 +599,7 @@ suite("StGit webview", () => {
             selectionVersion: 7,
             loading: false,
             editing: null,
+            review: null,
             fileCounts: {},
             rows: ["patch-a", "patch-b", "patch-c"].map((name, index) => ({
                 id: `P:${name}`,
@@ -750,6 +767,7 @@ suite("StGit webview", () => {
                 selectionVersion: 0,
                 loading: false,
                 editing: null,
+                review: null,
                 fileCounts: {},
                 rows: ["patch-a", "patch-b"].map((name) => ({
                     id: `+:${name}`,
@@ -906,6 +924,9 @@ suite("StGit webview", () => {
             patchShortcuts.find((binding) => binding.command === "stgit.submitComment")?.when,
             "activeWebviewPanelId == stgit && stgitEditing && !inQuickOpen && !terminalFocus",
         );
+        const review = patchShortcuts.find((binding) => binding.command === "stgit.toggleReviewMode");
+        assert.strictEqual(review?.key, "ctrl+r");
+        assert.match(review.when, /!stgitEditing/);
     });
 
     // Starts the compiled bundle the way VS Code does when it creates the webview again: only the saved state is carried over.
@@ -950,6 +971,103 @@ suite("StGit webview", () => {
         return { dom, document: dom.window.document, messages, view, render, selectedRow, navigate, finishFileMotion };
     }
 
+    test("shows line counts only in the review overview and preserves the totals while navigating files", async () => {
+        const webview = await openWebview(undefined);
+        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const host: StGitViewState = {
+            branch: "feature/review",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:first" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: { "P:first": 2, "I:": 1, "W:": 0 },
+            rows: [
+                {
+                    ...row,
+                    id: "P:first",
+                    description: "First",
+                    files: [
+                        { path: "file.txt", name: "file.txt", status: "Modified", kind: "M", highlighted: false },
+                        { path: "other.txt", name: "other.txt", status: "Added", kind: "A", highlighted: false },
+                    ],
+                },
+                { ...row, id: "I:", kind: "I", description: "Index" },
+                { ...row, id: "W:", kind: "W", description: "Work Tree" },
+            ],
+        };
+        const footer = () => webview.document.querySelector(".review-details");
+        const counts = (row: Element | null | undefined) => [...(row?.querySelectorAll(".lines-added, .lines-deleted") ?? [])].map((count) => count.textContent);
+        const details = "Author: Test <test@example.org>\n\nFirst\n\nBody with <b>literal markup</b>\n";
+        try {
+            webview.render(host);
+            await until(() => !!webview.selectedRow());
+            const first = webview.selectedRow();
+            first?.focus();
+            assert.strictEqual(footer(), null);
+
+            const review = { patchId: "P:first", text: details, totals: { files: 2, addedLines: 10, deletedLines: 4 } };
+            webview.render({
+                ...host,
+                review,
+                fileCounts: { ...host.fileCounts, "P:first": 0 },
+                rows: [{ ...host.rows[0], expanded: false, files: [] }, ...host.rows.slice(1)],
+            });
+            await until(() => footer()?.querySelector("pre")?.textContent === details);
+            assert.match(footer()!.textContent!, /Review mode.*Ctrl\+R to exit/);
+            assert.strictEqual(footer()!.querySelector("b"), null);
+            assert.strictEqual(webview.document.activeElement, first);
+            assert.strictEqual(first?.lastElementChild?.textContent, "", "the patch file list is not available");
+            assert.deepStrictEqual(counts(webview.document.querySelector("table")), []);
+            const totals = footer()?.querySelector(".review-totals");
+            assert.match(totals!.textContent!, /^2 files changed/);
+            assert.deepStrictEqual(counts(totals), ["+10", "-4"]);
+            assert.strictEqual(totals?.parentElement?.querySelector("pre")?.textContent, details, "totals share the overview with the full message");
+
+            webview.render({ ...host, review });
+            await until(() => first?.lastElementChild?.textContent === "2");
+            pressKey(webview.dom, "ArrowRight");
+            await until(() => webview.selectedRow()?.dataset.path === "file.txt");
+            assert.strictEqual(webview.selectedRow()?.lastElementChild?.textContent, "Modified");
+
+            pressKey(webview.dom, "ArrowDown");
+            await until(() => webview.selectedRow()?.dataset.path === "other.txt");
+            assert.strictEqual(webview.selectedRow()?.lastElementChild?.textContent, "Added");
+            assert.strictEqual(footer()?.querySelector("pre")?.textContent, details);
+            assert.strictEqual(footer()?.querySelector(".review-totals"), totals, "file navigation keeps the owning patch's totals");
+            assert.deepStrictEqual(counts(totals), ["+10", "-4"]);
+
+            pressKey(webview.dom, "ArrowDown");
+            const motion = webview.messages.at(-1)!;
+            assert.strictEqual(motion.type, "fileMotion");
+            webview.navigate({ patchId: "I:" }, motion.selectionVersion!);
+            await until(() => webview.selectedRow()?.dataset.patchId === "I:");
+            assert.doesNotMatch(footer()!.textContent!, /literal markup/);
+            webview.render({ ...host, review: { patchId: "I:", text: "No commit message for staged changes.", totals: { files: 1, addedLines: 3, deletedLines: 2 } } });
+            await until(() => !!footer()?.textContent?.includes("No commit message for staged changes."));
+            assert.match(footer()!.querySelector(".review-totals")!.textContent!, /^1 file changed/);
+            assert.deepStrictEqual(counts(footer()), ["+3", "-2"]);
+            assert.strictEqual(webview.document.activeElement, webview.selectedRow());
+
+            pressKey(webview.dom, "ArrowDown");
+            await until(() => webview.selectedRow()?.dataset.patchId === "W:");
+            webview.render({ ...host, review: { patchId: "W:", text: "No commit message for unstaged changes.", totals: { files: 0, addedLines: 0, deletedLines: 0 } } });
+            await until(() => !!footer()?.textContent?.includes("No commit message for unstaged changes."));
+            assert.match(footer()!.querySelector(".review-totals")!.textContent!, /^0 files changed/);
+            assert.deepStrictEqual(counts(footer()), ["+0", "-0"]);
+            const workTree = webview.selectedRow();
+
+            webview.render(host);
+            await until(() => !footer());
+            assert.strictEqual(webview.document.activeElement, workTree);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("a recreated webview restores the cursor, scroll position and commit message bar", async () => {
         // Required<> keeps a newly added saved field from compiling until this scenario changes it and sees it restored.
         const expected: Required<StGitWebviewState> = {
@@ -967,6 +1085,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: false,
             editing: null,
+            review: null,
             fileCounts: { "P:patch-a": 4, "P:patch-b": 2 },
             rows: [
                 { ...row, id: "P:patch-a", description: "Patch A", expanded: false, marked: true },
@@ -1032,6 +1151,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: false,
             editing: null,
+            review: null,
             fileCounts: {},
             rows: [
                 { ...row, id: "H:0123abc", kind: "H", symbol: "○", description: "", noMessage: true },
@@ -1098,6 +1218,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: false,
             editing: null,
+            review: null,
             fileCounts: {},
             rows: [
                 { ...row, id: "H:commit", kind: "H", files: [file("committed.ts")] },
@@ -1206,6 +1327,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: false,
             editing: null,
+            review: null,
             fileCounts: {},
             rows: [
                 { ...row, id: "P:patch", kind: "+" },
@@ -1272,6 +1394,7 @@ suite("StGit webview", () => {
             selectionVersion: 0,
             loading: false,
             editing: null,
+            review: null,
             fileCounts: {},
             rows: [
                 { ...row, id: "H:commit", kind: "H" },
@@ -1372,6 +1495,7 @@ suite("StGit webview", () => {
                 selectionVersion: 0,
                 loading: false,
                 editing: null,
+                review: null,
                 fileCounts: {},
                 rows: [
                     {

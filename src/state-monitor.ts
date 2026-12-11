@@ -6,9 +6,14 @@ type Watcher = { dispose(): void };
 type MonitoredRepository = Pick<RepositoryInfo, "gitDir" | "topLevelDir">;
 
 export async function readRepositoryState(repo: MonitoredRepository, commandRunner: typeof runCommand): Promise<string> {
-    const options = { cwd: repo.topLevelDir, env: { GIT_OPTIONAL_LOCKS: "0" }, inhibitLogging: true };
+    const options: Parameters<typeof runCommand>[2] = {
+        cwd: repo.topLevelDir,
+        env: { GIT_OPTIONAL_LOCKS: "0" },
+        inhibitLogging: true,
+        commandLogLevel: "trace",
+    };
     const [series, status] = await Promise.all([
-        commandRunner("stg", ["series", "-ae", "--commit-id=40", "--description"], options),
+        commandRunner("stg", ["series", "-ae", "--commit-id=full", "--description"], options),
         commandRunner("git", ["status", "--porcelain=v2", "-b"], options),
     ]);
     return JSON.stringify([repo.gitDir, series.ecode, series.stdout, status.ecode, status.stdout]);

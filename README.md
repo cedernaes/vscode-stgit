@@ -33,6 +33,9 @@ While the StGit window is open, it follows the repository of the active file, in
 | **Space** / **Enter**                           | Expand or collapse the focused heading without moving. **Enter** on a file opens it.                                                         |
 | **Home** / **End**, **Page Up** / **Page Down** | Jump or page within the current level.                                                                                                       |
 | `m` / `u`                                       | Mark or unmark the current patch and advance, even if its mark didn't change. Skip non-patch rows and wrap from the last patch to the first. |
+| `Ctrl+R`                                        | Toggle Review mode.                                                                                                                          |
+
+In Review mode, the side diff follows the selected patch or file without taking keyboard focus. The bottom half of the StGit pane shows details of the selected patch.
 
 ## Requirements
 

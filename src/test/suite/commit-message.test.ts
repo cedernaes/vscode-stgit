@@ -68,6 +68,54 @@ suite("Writing commit messages", function () {
         return editor;
     }
 
+    test("Review mode follows the StGit selection in a side preview without taking focus", async () => {
+        const toggleReview = () => vscode.commands.executeCommand("stgit.toggleReviewMode");
+        const diff = () => vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "stgit-diff");
+        const activeTab = () => vscode.window.tabGroups.activeTabGroup.activeTab;
+        const pane = activeTab();
+        assert.ok(pane?.input instanceof vscode.TabInputWebview);
+        run("stg", "new", "-m", "Review sample\n\nFull message body", "review-sample");
+        const file = path.join(dir, "file.txt");
+        let reviewing = false;
+        try {
+            await fs.writeFile(file, "reviewed contents\n");
+            run("stg", "refresh");
+            const sha = run("git", "rev-parse", "HEAD").trim();
+            await fs.writeFile(file, "staged contents\n");
+            run("git", "add", "file.txt");
+            await vscode.commands.executeCommand("stgit.reload");
+
+            await toggleReview();
+            reviewing = true;
+            await until("the staged diff opens", () => diff()?.document.getText().includes("+staged contents") === true);
+            const side = diff()?.viewColumn;
+            assert.notStrictEqual(side, pane.group.viewColumn);
+            assert.strictEqual(activeTab(), pane);
+
+            // Mark always advances; from the index the only patch is the next stop after wrapping.
+            await vscode.commands.executeCommand("stgit.markPatch");
+            await until("the commit diff replaces the staged diff", () => diff()?.document.uri.fragment === `sha=${sha}`);
+            assert.match(diff()!.document.getText(), /\+reviewed contents/);
+            assert.strictEqual(diff()?.viewColumn, side);
+            assert.strictEqual(activeTab(), pane);
+            assert.strictEqual(allTabs().filter((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.scheme === "stgit-diff").length, 1);
+
+            await toggleReview();
+            reviewing = false;
+            assert.strictEqual(diff()?.document.uri.fragment, `sha=${sha}`);
+        } finally {
+            if (reviewing) {
+                await toggleReview();
+            }
+            const side = vscode.window.tabGroups.all.find((group) => group.viewColumn === diff()?.viewColumn);
+            if (side && side !== pane.group) {
+                await vscode.window.tabGroups.close(side, true);
+            }
+            run("git", "restore", "--staged", "--worktree", "file.txt");
+            run("stg", "delete", "--", "review-sample");
+        }
+    });
+
     test("takes the patch name and author from the template", async () => {
         const editor = await writeMessage("Named by hand");
         await editor.edit((edit) => {

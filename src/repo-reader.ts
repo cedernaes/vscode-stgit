@@ -1,6 +1,59 @@
 import type { run, runCommand } from "./util";
+import type { StGitChangeTotals } from "./stgit-webview";
 
 const COMMIT_FILE_CACHE_LIMIT = 500;
+
+// The file list and the diff of a commit use the same comparison: a merge commit against its first parent,
+// a root commit against the empty tree.
+export function commitDiffArgs(sha: string, ...options: string[]): string[] {
+    return ["diff-tree", "--no-commit-id", "-r", "--root", "--diff-merges=first-parent", "--find-renames", ...options, sha];
+}
+
+// Adds up `git diff --numstat -z` output. A binary file counts as a changed file without lines.
+export function numstatTotals(output: string): StGitChangeTotals {
+    const totals = { files: 0, addedLines: 0, deletedLines: 0 };
+    const fields = output.split("\0");
+    for (let i = 0; fields[i];) {
+        const match = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(fields[i++]);
+        if (!match) {
+            throw new Error("Invalid Git numstat record");
+        }
+        const [, added, deleted, path] = match;
+        // With -z, renames put the old and new names after an empty path field.
+        if (!path && (!fields[i++] || !fields[i++])) {
+            throw new Error("Incomplete rename in Git numstat");
+        }
+        totals.files++;
+        if (added !== "-" && deleted !== "-") {
+            totals.addedLines += Number(added);
+            totals.deletedLines += Number(deleted);
+        }
+    }
+    return totals;
+}
+
+export interface SeriesEntry {
+    empty: boolean;
+    // + applied, > topmost applied, - unapplied, ! hidden
+    status: "+" | ">" | "-" | "!";
+    sha: string;
+    name: string;
+    description: string;
+}
+
+// `stg series -ae --commit-id=full --description` prints the empty marker (`*`, or `0` before StGit 2.2), the
+// status, the commit id, which is as long as the repository's hash algorithm makes it, and the patch name, which
+// cannot contain whitespace but can contain `#`. The name is padded with spaces up to the `#` of the description.
+const SERIES_LINE = /^([ *0])([-+>!]) (\S+) (\S+) +#(.*)$/;
+
+export function parseSeriesLine(line: string): SeriesEntry {
+    const match = SERIES_LINE.exec(line);
+    if (!match) {
+        throw new Error(`Unexpected stg series line: ${line}`);
+    }
+    const [, empty, status, sha, name, description] = match;
+    return { empty: empty !== " ", status: status as SeriesEntry["status"], sha, name, description: description.trim() };
+}
 
 export class RepoReader {
     readonly cwd: string;
@@ -25,8 +78,27 @@ export class RepoReader {
         return this.commands.runCommand(command, args, { ...opts, env: { GIT_OPTIONAL_LOCKS: "0", ...opts?.env }, cwd: this.cwd });
     }
 
+    async readPatchSeries() {
+        const [series, gitHead] = await Promise.all([this.runCommand("stg", ["series", "-ae", "--commit-id=full", "--description"]), this.run("git", ["rev-parse", "HEAD"])]);
+        const entries = series.ecode === 0 ? series.stdout.split("\n").filter(Boolean).map(parseSeriesLine) : [];
+        const top = entries.find((entry) => entry.status === ">");
+        return { series, entries, gitHead, needRepair: !!top && top.sha !== gitHead };
+    }
+
     cachedCommitFiles(sha: string): string | undefined {
         return this.commitFiles.get(sha);
+    }
+
+    async readDiff(args: string[]): Promise<string> {
+        const result = await this.runCommand("git", args);
+        if (result.ecode !== 0) {
+            throw new Error(result.stderr || `git ${args[0]} failed with exit code ${result.ecode}`);
+        }
+        return result.stdout;
+    }
+
+    async readCommitTotals(sha: string): Promise<StGitChangeTotals> {
+        return numstatTotals(await this.readDiff(commitDiffArgs(sha, "--numstat", "-z")));
     }
 
     readCommitFiles(sha: string): Promise<string> {
@@ -40,7 +112,7 @@ export class RepoReader {
         if (pending) {
             return pending;
         }
-        const read = this.runCommand("git", ["diff-tree", "--find-renames", "-z", "--no-commit-id", "-r", sha])
+        const read = this.runCommand("git", commitDiffArgs(sha, "-z"))
             .then((result) => {
                 if (result.ecode !== 0) {
                     throw new Error(result.stderr || `git diff-tree failed with exit code ${result.ecode}`);

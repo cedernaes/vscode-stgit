@@ -43,15 +43,21 @@ function setup(readState: StateMonitorSources["readState"]) {
 }
 
 suite("StGit state monitor", () => {
-    test("samples repository state without optional index locks", async () => {
-        const calls: Array<{ command: string; cwd?: string; optionalLocks?: string; inhibitLogging?: boolean }> = [];
+    test("samples repository state without optional index locks and logs both poll commands at Trace", async () => {
+        const calls: Array<{ command: string; cwd?: string; optionalLocks?: string; inhibitLogging?: boolean; commandLogLevel?: string }> = [];
         const snapshot = await readRepositoryState(firstRepo, async (command, _args, opts) => {
-            calls.push({ command, cwd: opts?.cwd, optionalLocks: opts?.env?.GIT_OPTIONAL_LOCKS, inhibitLogging: opts?.inhibitLogging });
+            calls.push({
+                command,
+                cwd: opts?.cwd,
+                optionalLocks: opts?.env?.GIT_OPTIONAL_LOCKS,
+                inhibitLogging: opts?.inhibitLogging,
+                commandLogLevel: opts?.commandLogLevel,
+            });
             return { stdout: command, stderr: "", ecode: 0 };
         });
         assert.deepStrictEqual(calls, [
-            { command: "stg", cwd: "/first", optionalLocks: "0", inhibitLogging: true },
-            { command: "git", cwd: "/first", optionalLocks: "0", inhibitLogging: true },
+            { command: "stg", cwd: "/first", optionalLocks: "0", inhibitLogging: true, commandLogLevel: "trace" },
+            { command: "git", cwd: "/first", optionalLocks: "0", inhibitLogging: true, commandLogLevel: "trace" },
         ]);
         assert.strictEqual(snapshot, JSON.stringify([firstRepo.gitDir, 0, "stg", 0, "git"]));
     });

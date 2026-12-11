@@ -1,5 +1,15 @@
 import type * as vscode from "vscode";
 
+export interface StGitLineCounts {
+    addedLines: number;
+    deletedLines: number;
+}
+
+// The changed files and lines of a commit, or of the staged or unstaged changes
+export interface StGitChangeTotals extends StGitLineCounts {
+    files: number;
+}
+
 export interface StGitViewRow {
     id: string;
     kind: string;
@@ -25,6 +35,7 @@ export interface StGitViewState {
     loading: boolean;
     // The message itself is written in a text editor of its own
     editing: { kind: "create" | "edit" } | null;
+    review: { patchId: string; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | null;
     // Number of files per row id; kept apart from the rows so that a new count does not redraw a row
     fileCounts: Record<string, number>;
 }
@@ -139,8 +150,10 @@ export function reconcileStGitViewState(previous: StGitViewState | null, incomin
     );
     const selected = reuseUnchanged(previous.selected, incoming.selected);
     const editing = previous.editing && incoming.editing ? reuseUnchanged(previous.editing, incoming.editing) : incoming.editing;
+    const totals = incoming.review?.totals && reuseUnchanged(previous.review?.totals, incoming.review.totals);
+    const review = previous.review && incoming.review ? reuseUnchanged(previous.review, { ...incoming.review, ...(totals && { totals }) }) : incoming.review;
     const fileCounts = reuseUnchanged(previous.fileCounts, incoming.fileCounts);
-    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, fileCounts });
+    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, review, fileCounts });
 }
 
 export function stgitWebviewHtml(webview: vscode.Webview, assets: { script: vscode.Uri; style: vscode.Uri }): string {
