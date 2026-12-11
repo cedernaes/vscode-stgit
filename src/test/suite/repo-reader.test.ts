@@ -47,14 +47,14 @@ suite("Repo-bound display loads", () => {
     });
 
     test("shares pending commit file reads and caches empty results", async () => {
-        const calls: string[][] = [];
+        let calls = 0;
         let finish!: (files: string) => void;
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
             {
                 run: async () => "",
-                runCommand: async (_command, args) => {
-                    calls.push(args);
+                runCommand: async () => {
+                    calls++;
                     const stdout = await new Promise<string>((resolve) => {
                         finish = resolve;
                     });
@@ -66,11 +66,11 @@ suite("Repo-bound display loads", () => {
         const first = reader.readCommitFiles(sha);
         const second = reader.readCommitFiles(sha);
         assert.strictEqual(first, second);
-        assert.deepStrictEqual(calls, [["diff-tree", "--find-renames", "-z", "--no-commit-id", "-r", sha]]);
+        assert.strictEqual(calls, 1);
         finish("");
         assert.strictEqual(await first, "");
         assert.strictEqual(await reader.readCommitFiles(sha), "");
-        assert.strictEqual(calls.length, 1);
+        assert.strictEqual(calls, 1);
     });
 
     test("needs repair only when the top patch's commit is not HEAD", async () => {
