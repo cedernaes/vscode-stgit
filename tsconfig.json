@@ -5,7 +5,10 @@
         "noEmit": true,
         "lib": ["ES2020"],
         "skipLibCheck": true,
-        "strict": true
+        "strict": true,
+        "paths": {
+            "@/*": ["./src/*"]
+        }
     },
     "exclude": ["src/webview/**/*"]
 }
