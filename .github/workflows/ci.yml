@@ -114,6 +114,10 @@ jobs:
                   fi
                   stg --version
 
+            - name: Run the StGit tests
+              # They run each StGit command line of the extension against StGit, without VS Code.
+              run: npm run test:stgit
+
             - name: Run the integration tests
               # VS Code needs a display, even when only running tests.
               run: xvfb-run -a node ./out/test/runTest.js
