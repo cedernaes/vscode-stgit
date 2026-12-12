@@ -2,26 +2,14 @@ import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
 import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import { api } from "./vscode-api";
 
 type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
 type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
-type ExtensionMessage =
-    | { type: "ready" | "cancel" | "submit" | "showMessage" }
-    | ({ type: "select"; selectionVersion: number } & Selection)
-    | { type: "setExpanded"; patchId: string; expanded: boolean }
-    | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
-    | { type: "command"; command: string };
 
 type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation | { type: "fileMotionFinished"; selectionVersion: number };
 
-declare function acquireVsCodeApi(): {
-    postMessage(message: ExtensionMessage): void;
-    getState(): unknown;
-    setState(state: StGitWebviewState): void;
-};
-
-const api = acquireVsCodeApi();
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: string) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
