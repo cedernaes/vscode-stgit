@@ -276,7 +276,7 @@ suite("Extension Test Suite", () => {
         assert.deepStrictEqual(reads, [sha]);
     });
 
-    test("Shows the work-tree expansion state in its header", async () => {
+    test("Starts with the work tree expanded and toggles its expansion", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
             {
@@ -285,11 +285,13 @@ suite("Extension Test Suite", () => {
             },
         );
         const workTree = new WorkTree(reader, false);
-        assert.deepStrictEqual(workTree.getLines(), ["   ▾ Work Tree", "     <no files>"]);
+        assert.strictEqual(workTree.description, "Work Tree");
+        assert.strictEqual(workTree.isExpanded, true);
         await workTree.toggleExpanded();
-        assert.deepStrictEqual(workTree.getLines(), ["   ▸ Work Tree"]);
+        assert.strictEqual(workTree.isExpanded, false);
         await workTree.toggleExpanded();
-        assert.deepStrictEqual(workTree.getLines(), ["   ▾ Work Tree", "     <no files>"]);
+        assert.strictEqual(workTree.isExpanded, true);
+        assert.deepStrictEqual(workTree.deltas, []);
     });
 
     test("Shows when untracked files are included, even when collapsed", async () => {
