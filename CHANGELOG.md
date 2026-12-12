@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Status column is only as wide as its symbols.
   - The Files column shows only how many files each patch has.
   - A long branch name stays on one line and ends in "…"; its tooltip shows all of it.
+  - A thin moving line under the header shows loading, instead of a spinner next to the branch name.
 
 ## [2.4.0] - 2026-12-12
 

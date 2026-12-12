@@ -358,10 +358,10 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(restoredScroll, [60]);
             assert.strictEqual(dom.window.document.querySelector("img"), null);
             assert.match(dom.window.document.querySelector(".name")!.textContent!, /<img src=x/);
-            const status = () => dom.window.document.querySelector<HTMLElement>('.heading [role="status"]')!;
-            const spinnerVisibility = () => dom.window.getComputedStyle(status().querySelector(".spinner")!).visibility;
+            const status = () => dom.window.document.querySelector<HTMLElement>('header [role="status"]')!;
+            const progressVisibility = () => dom.window.getComputedStyle(status().querySelector(".progress")!).visibility;
             assert.strictEqual(status().textContent, "Running / refreshing...");
-            assert.strictEqual(spinnerVisibility(), "visible");
+            assert.strictEqual(progressVisibility(), "visible");
             // When VS Code focuses the newly opened webview, the selected row takes keyboard focus.
             assert.strictEqual(dom.window.document.activeElement, dom.window.document.body);
             focused = true;
@@ -408,7 +408,7 @@ suite("StGit webview", () => {
             await until(() => !!dom.window.document.querySelector(".composer"));
             // The status slot stays in place when loading ends, so the layout does not shift.
             assert.strictEqual(status().textContent, "");
-            assert.strictEqual(spinnerVisibility(), "hidden");
+            assert.strictEqual(progressVisibility(), "hidden");
             // The message is written in a text editor of VS Code, so the pane only has the buttons that finish it
             const composer = dom.window.document.querySelector(".composer")!;
             assert.strictEqual(composer.querySelector("textarea, input, [contenteditable]"), null);
@@ -1338,6 +1338,49 @@ suite("StGit webview", () => {
             assert.strictEqual(name.title, branch);
         } finally {
             webview.dom.window.close();
+        }
+    });
+
+    test("shows loading as a line along the bottom of the header, without room of its own", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document } = webview;
+        const style = document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        document.head.append(style);
+        const state: StGitViewState = {
+            branch: "feature/loading",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "" },
+            selectionVersion: 0,
+            loading: true,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!document.querySelector(".loading.active"));
+            const line = document.querySelector<HTMLElement>(".loading")!;
+            assert.strictEqual(line.closest(".heading"), null, "the branch name and the buttons keep all of their row");
+            assert.strictEqual(line.parentElement, document.querySelector("header"));
+            assert.strictEqual(dom.window.getComputedStyle(line.parentElement!).position, "relative");
+            const { position, bottom, height } = dom.window.getComputedStyle(line);
+            assert.deepStrictEqual({ position, bottom, height }, { position: "absolute", bottom: "-1px", height: "2px" });
+            const progress = line.querySelector<HTMLElement>(".progress")!;
+            assert.strictEqual(dom.window.getComputedStyle(progress).width, "30%");
+            // With reduced motion, a line across the whole header stands still
+            document.body.classList.add("vscode-reduce-motion");
+            assert.strictEqual(dom.window.getComputedStyle(progress).width, "100%");
+            assert.strictEqual(dom.window.getComputedStyle(progress).animationName, "none");
+
+            webview.render({ ...state, loading: false });
+            await until(() => !document.querySelector(".loading.active"));
+            assert.strictEqual(dom.window.getComputedStyle(progress).visibility, "hidden");
+        } finally {
+            dom.window.close();
         }
     });
 

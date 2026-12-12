@@ -364,10 +364,6 @@ const ViewHeader = memo(function ViewHeader({
                     <div className="branch" title={branch}>
                         {branch}
                     </div>
-                    <span className={loading ? "loading active" : "loading"} role="status" aria-live="polite" title={loading ? "Running / refreshing..." : undefined}>
-                        <span className="spinner" aria-hidden="true" />
-                        <span className="visually-hidden">{loading ? "Running / refreshing..." : ""}</span>
-                    </span>
                     <button className="tool" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
                         <RotateCcw size={17} />
                     </button>
@@ -381,6 +377,10 @@ const ViewHeader = memo(function ViewHeader({
                         <Ellipsis size={17} />
                     </button>
                 </div>
+                <span className={loading ? "loading active" : "loading"} role="status" aria-live="polite">
+                    <span className="progress" aria-hidden="true" />
+                    <span className="visually-hidden">{loading ? "Running / refreshing..." : ""}</span>
+                </span>
             </header>
             {notice && (
                 <div className="notice">

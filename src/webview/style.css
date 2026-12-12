@@ -14,6 +14,7 @@ body {
     font-family: var(--vscode-editor-font-family, monospace);
 }
 header {
+    position: relative;
     padding: 5px 10px 3px;
     background: var(--vscode-editor-background);
     border-bottom: 1px solid var(--vscode-panel-border);
@@ -61,19 +62,39 @@ tr:focus-visible {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: -1px;
 }
-/* Always rendered with a fixed size so toggling it never shifts the layout */
+/* A line over the bottom border of the header, so that showing it never shifts the layout */
 .loading {
-    display: inline-grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    flex-shrink: 0;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    overflow: hidden;
+    pointer-events: none;
 }
-.loading .spinner {
+.loading .progress {
+    position: absolute;
+    width: 30%;
+    height: 100%;
+    background: var(--vscode-progressBar-background);
     visibility: hidden;
+    animation: progress 1.5s ease-in-out infinite;
 }
-.loading.active .spinner {
+.loading.active .progress {
     visibility: visible;
+}
+@keyframes progress {
+    from {
+        left: -30%;
+    }
+    to {
+        left: 100%;
+    }
+}
+body.vscode-reduce-motion .loading .progress {
+    left: 0;
+    width: 100%;
+    animation: none;
 }
 .visually-hidden {
     position: absolute;
@@ -82,23 +103,6 @@ tr:focus-visible {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-}
-.spinner {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--vscode-progressBar-background);
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-body.vscode-reduce-motion .spinner {
-    animation: none;
-    border-right-color: currentColor;
 }
 .notice {
     display: flex;
