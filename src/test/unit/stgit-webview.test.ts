@@ -40,8 +40,8 @@ suite("StGit view snapshots", () => {
             rows: ["patch-a", "patch-b"].map((name) => ({
                 id: `+:${name}`,
                 kind: "+",
-                symbol: "+",
-                description: name,
+                status: "+",
+                title: name,
                 expanded: true,
                 marked: false,
                 empty: false,
@@ -339,8 +339,8 @@ suite("StGit webview", () => {
                     {
                         id: "+:patch",
                         kind: "+",
-                        symbol: "+",
-                        description: "<img src=x onerror=alert(1)>",
+                        status: "+",
+                        title: "<img src=x onerror=alert(1)>",
                         expanded: true,
                         marked: false,
                         empty: false,
@@ -350,8 +350,7 @@ suite("StGit webview", () => {
                     {
                         id: "I:",
                         kind: "I",
-                        symbol: "Index",
-                        description: "Index",
+                        title: "",
                         expanded: true,
                         marked: false,
                         empty: false,
@@ -361,8 +360,7 @@ suite("StGit webview", () => {
                     {
                         id: "W:",
                         kind: "W",
-                        symbol: "Work Tree",
-                        description: "Work Tree",
+                        title: "",
                         expanded: true,
                         marked: false,
                         empty: false,
@@ -489,8 +487,8 @@ suite("StGit webview", () => {
                 {
                     id: "P:patch-a",
                     kind: "+",
-                    symbol: "+",
-                    description: "Patch A",
+                    status: "+",
+                    title: "Patch A",
                     expanded: true,
                     marked: false,
                     empty: false,
@@ -529,7 +527,7 @@ suite("StGit webview", () => {
 
             state.selected = { patchId: "P:patch-a", path: "file-c.ts" };
             state.selectionVersion = 100;
-            state.rows[0].description = "Updated patch";
+            state.rows[0].title = "Updated patch";
             state.rows[0].files[0].kind = "A";
             render();
             await until(() => file.getAttribute("title")?.startsWith("Added") ?? false);
@@ -632,8 +630,8 @@ suite("StGit webview", () => {
             rows: ["patch-a", "patch-b", "patch-c"].map((name, index) => ({
                 id: `P:${name}`,
                 kind: "+",
-                symbol: "+",
-                description: name,
+                status: "+",
+                title: name,
                 expanded: true,
                 marked: false,
                 empty: false,
@@ -800,8 +798,8 @@ suite("StGit webview", () => {
                 rows: ["patch-a", "patch-b"].map((name) => ({
                     id: `+:${name}`,
                     kind: "+",
-                    symbol: "+",
-                    description: name,
+                    status: "+",
+                    title: name,
                     expanded: true,
                     marked: false,
                     empty: false,
@@ -886,7 +884,7 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
             assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
 
-            const stablePatch = { ...state.rows[0], id: "P:stable-patch", description: "Stable patch" };
+            const stablePatch = { ...state.rows[0], id: "P:stable-patch", title: "Stable patch" };
             state.rows.unshift(stablePatch);
             render();
             await until(() => !!dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'));
@@ -895,10 +893,10 @@ suite("StGit webview", () => {
             for (const [kind, section] of [
                 ["-", "popped"],
                 ["+", "applied"],
-            ]) {
+            ] as const) {
                 renderedRows.length = 0;
                 stablePatch.kind = kind;
-                stablePatch.symbol = kind;
+                stablePatch.status = kind;
                 const others = state.rows.filter((row) => row.id !== stablePatch.id);
                 state.rows = kind === "-" ? [...others, stablePatch] : [stablePatch, ...others];
                 render();
@@ -1015,7 +1013,7 @@ suite("StGit webview", () => {
 
     test("shows line counts only in the review overview and preserves the totals while navigating files", async () => {
         const webview = await openWebview(undefined);
-        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const row = { kind: "+" as const, status: "+" as const, expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const host: StGitViewState = {
             branch: "feature/review",
             submodule: "",
@@ -1031,14 +1029,14 @@ suite("StGit webview", () => {
                 {
                     ...row,
                     id: "P:first",
-                    description: "First",
+                    title: "First",
                     files: [
                         { path: "file.txt", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false },
                         { path: "other.txt", kind: "A", srcMode: "100644", destMode: "100644", highlighted: false },
                     ],
                 },
-                { ...row, id: "I:", kind: "I", description: "Index" },
-                { ...row, id: "W:", kind: "W", description: "Work Tree" },
+                { ...row, id: "I:", kind: "I", title: "" },
+                { ...row, id: "W:", kind: "W", title: "" },
             ],
         };
         const footer = () => webview.document.querySelector(".review-details");
@@ -1117,7 +1115,7 @@ suite("StGit webview", () => {
             scrollY: 140,
         };
         const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
-        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const row = { kind: "+" as const, status: "+" as const, expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const host: StGitViewState = {
             branch: "feature/recreation",
             submodule: "",
@@ -1130,9 +1128,9 @@ suite("StGit webview", () => {
             review: null,
             fileCounts: { "P:patch-a": 4, "P:patch-b": 2 },
             rows: [
-                { ...row, id: "P:patch-a", description: "Patch A", expanded: false, marked: true },
-                { ...row, id: "P:patch-b", description: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
-                { ...row, id: "I:", kind: "I", symbol: "Index", description: "Index" },
+                { ...row, id: "P:patch-a", title: "Patch A", expanded: false, marked: true },
+                { ...row, id: "P:patch-b", title: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
+                { ...row, id: "I:", kind: "I", title: "" },
             ],
         };
         const webviews: Awaited<ReturnType<typeof openWebview>>[] = [];
@@ -1183,7 +1181,7 @@ suite("StGit webview", () => {
 
     test("marks patches without a commit message or without changes", async () => {
         const webview = await openWebview(undefined);
-        const row = { kind: "+", symbol: "+", expanded: false, marked: false, empty: false, highlighted: false, noMessage: false, files: [] };
+        const row = { kind: "+" as const, status: "+" as const, expanded: false, marked: false, empty: false, highlighted: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/messages",
             submodule: "",
@@ -1196,11 +1194,11 @@ suite("StGit webview", () => {
             review: null,
             fileCounts: {},
             rows: [
-                { ...row, id: "H:0123abc", kind: "H", symbol: "○", description: "", noMessage: true },
-                { ...row, id: "P:fix-typo", description: "", noMessage: true },
-                { ...row, id: "P:placeholder", description: "Not written yet", empty: true },
-                { ...row, id: "P:blank", description: "", noMessage: true, empty: true },
-                { ...row, id: "P:described", description: "Described patch" },
+                { ...row, id: "H:0123abc", kind: "H", title: "" },
+                { ...row, id: "P:fix-typo", title: "" },
+                { ...row, id: "P:placeholder", title: "Not written yet", empty: true },
+                { ...row, id: "P:blank", title: "", empty: true },
+                { ...row, id: "P:described", title: "Described patch" },
             ],
         };
         const entry = (id: string) => webview.document.querySelector<HTMLTableRowElement>(`tr[data-patch-id="${id}"]`)!;
@@ -1223,7 +1221,7 @@ suite("StGit webview", () => {
             assert.strictEqual(entry("P:described").title, "Described patch");
 
             // Giving the patch a message and changes redraws its row
-            state.rows[3] = { ...state.rows[3], description: "Fix a typo", noMessage: false, empty: false };
+            state.rows[3] = { ...state.rows[3], title: "Fix a typo", empty: false };
             webview.render(state);
             await until(() => text("P:blank") === "Fix a typo");
             assert.deepStrictEqual(tags("P:blank"), []);
@@ -1252,13 +1250,12 @@ suite("StGit webview", () => {
                 {
                     id: "P:patch",
                     kind: "+",
-                    symbol: "+",
-                    description: "Patch",
+                    status: "+",
+                    title: "Patch",
                     expanded: true,
                     marked: false,
                     empty: false,
                     highlighted: false,
-                    noMessage: false,
                     files: [{ path: "file.txt", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                 },
             ],
@@ -1300,13 +1297,12 @@ suite("StGit webview", () => {
                 {
                     id: "P:patch",
                     kind: "+",
-                    symbol: "+",
-                    description: "Patch",
+                    status: "+",
+                    title: "Patch",
                     expanded: true,
                     marked: false,
                     empty: false,
                     highlighted: false,
-                    noMessage: false,
                     files: [{ path: "old.txt", kind: "R", destination: { path: "new.txt", similarity: 100 }, srcMode: "100644", destMode: "100644", highlighted: false }],
                 },
             ],
@@ -1478,7 +1474,7 @@ suite("StGit webview", () => {
                 editing: null,
                 review: null,
                 fileCounts: {},
-                rows: [{ id: "I:", kind: "I", symbol: " ", description: "Index", expanded: true, marked: false, empty: false, highlighted: false, files }],
+                rows: [{ id: "I:", kind: "I", title: "", expanded: true, marked: false, empty: false, highlighted: false, files }],
             });
             await until(() => webview.document.querySelectorAll("tr.file").length === files.length);
             const rows = [...webview.document.querySelectorAll<HTMLTableRowElement>("tr.file")];
@@ -1507,6 +1503,59 @@ suite("StGit webview", () => {
         }
     });
 
+    test("describes each row from what StGit and Git report about it", async () => {
+        const webview = await openWebview(undefined);
+        const row = { expanded: false, marked: false, empty: false, highlighted: false, files: [] };
+        const rows: StGitViewState["rows"] = [
+            { ...row, id: "H:0123abc", kind: "H", title: "0123abc Release 1.0", longMessage: true },
+            { ...row, id: "P:applied", kind: "+", status: "+", title: "Applied patch" },
+            { ...row, id: "P:top", kind: "+", status: ">", title: "Top patch", longMessage: true },
+            { ...row, id: "P:hidden", kind: "+", status: "!", title: "Hidden patch" },
+            { ...row, id: "P:blank", kind: "+", status: "+", title: "" },
+            { ...row, id: "I:", kind: "I", title: "" },
+            { ...row, id: "W:", kind: "W", title: "", untracked: true },
+            { ...row, id: "P:popped", kind: "-", status: "-", title: "Popped patch" },
+        ];
+        const state: StGitViewState = {
+            branch: "feature/rows",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "I:" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows,
+        };
+        try {
+            webview.render(state);
+            await until(() => webview.document.querySelectorAll("tr.entry").length === rows.length);
+            const shown = [...webview.document.querySelectorAll<HTMLTableRowElement>("tr.entry")].map((entry) => [
+                entry.querySelector(".symbol")!.textContent,
+                entry.querySelector(".name")!.textContent,
+                entry.title,
+            ]);
+            assert.deepStrictEqual(shown, [
+                ["", "0123abc Release 1.0 […]", "0123abc Release 1.0 […]"],
+                ["+", "Applied patch", "Applied patch"],
+                [">", "Top patch […]", "Top patch […]"],
+                ["!", "Hidden patch", "Hidden patch"],
+                ["+", "no message", "No commit message"],
+                ["", "Index", "Index"],
+                ["", "Work Tree [+untracked]", "Work Tree [+untracked]"],
+                ["-", "Popped patch", "Popped patch"],
+            ]);
+
+            // The Work Tree says whether it lists untracked files
+            webview.render({ ...state, rows: rows.map((entry) => (entry.kind === "W" ? { ...entry, untracked: false } : entry)) });
+            await until(() => webview.document.querySelector('tr[data-patch-id="W:"] .name')?.textContent === "Work Tree");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
@@ -1525,7 +1574,7 @@ suite("StGit webview", () => {
                 .filter((row) => dom.window.getComputedStyle(row).backgroundColor === selectionBackground)
                 .map((row) => row.dataset.path ?? row.dataset.patchId);
         const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
-        const row = { symbol: "", description: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const row = { title: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/motions",
             submodule: "",
@@ -1634,7 +1683,7 @@ suite("StGit webview", () => {
     test("Right expands and enters a collapsed patch without overriding newer cursor movement", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
-        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const row = { title: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/enter-patch",
             submodule: "",
@@ -1701,7 +1750,7 @@ suite("StGit webview", () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
         const file = (path: string): StGitViewFile => ({ path, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
-        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const row = { title: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/file-traversal",
             submodule: "",
@@ -1801,7 +1850,7 @@ suite("StGit webview", () => {
             assert.strictEqual(view.scrollY, scrollY);
         };
         const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
-        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false };
+        const row = { title: "", marked: false, empty: false, highlighted: false };
         try {
             webview.render({
                 branch: "feature/paging",
@@ -1819,8 +1868,7 @@ suite("StGit webview", () => {
                         ...row,
                         id: "W:",
                         kind: "W",
-                        symbol: "Work Tree",
-                        description: "Work Tree",
+                        title: "",
                         expanded: true,
                         files: Array.from({ length: 12 }, (_, index) => file(`file-${index + 1}`)),
                     },

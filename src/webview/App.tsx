@@ -2,7 +2,7 @@ import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
 import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "@/stgit-webview";
-import { fileName, fileStatus, isSubmodule } from "./describe";
+import { fileName, fileStatus, hasNoMessage, isSubmodule, rowDescription } from "./describe";
 import { api } from "./vscode-api";
 
 type Selection = StGitViewState["selected"];
@@ -442,13 +442,14 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
     return (
         previous.id === next.id &&
         previous.kind === next.kind &&
-        previous.symbol === next.symbol &&
-        previous.description === next.description &&
+        previous.status === next.status &&
+        previous.title === next.title &&
+        previous.longMessage === next.longMessage &&
+        previous.untracked === next.untracked &&
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&
         previous.empty === next.empty &&
-        previous.highlighted === next.highlighted &&
-        previous.noMessage === next.noMessage
+        previous.highlighted === next.highlighted
     );
 }
 
@@ -509,6 +510,8 @@ const PatchSection = memo(function PatchSection({ patch, selected, choose }: { p
 const PatchRow = memo(
     function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
         const section = patch.kind === "H" ? "history" : patch.kind === "+" ? "applied" : patch.kind === "-" ? "popped" : patch.kind === "I" ? "index" : "work-tree";
+        const description = rowDescription(patch);
+        const noMessage = hasNoMessage(patch);
         return (
             <tr
                 data-row="true"
@@ -517,7 +520,7 @@ const PatchRow = memo(
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
                 tabIndex={isSelected ? 0 : -1}
                 aria-selected={isSelected}
-                title={`${patch.noMessage ? "No commit message" : patch.description}${patch.empty ? " (empty patch)" : ""}`}
+                title={`${noMessage ? "No commit message" : description}${patch.empty ? " (empty patch)" : ""}`}
                 onClick={(event) => choose({ patchId: patch.id }, event.currentTarget)}
                 onDoubleClick={(event) => {
                     choose({ patchId: patch.id }, event.currentTarget);
@@ -545,7 +548,7 @@ const PatchRow = memo(
                     <button
                         className="expand"
                         title={patch.expanded ? "Collapse" : "Expand"}
-                        aria-label={`${patch.expanded ? "Collapse" : "Expand"} ${patch.description || "patch without a commit message"}`}
+                        aria-label={`${patch.expanded ? "Collapse" : "Expand"} ${description || "patch without a commit message"}`}
                         aria-expanded={patch.expanded}
                         onClick={(event) => {
                             event.stopPropagation();
@@ -557,11 +560,11 @@ const PatchRow = memo(
                         {patch.expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                     </button>
                 </td>
-                <td className="symbol">{patch.symbol}</td>
+                <td className="symbol">{patch.status}</td>
                 <td className="name">
                     {patch.empty && <span className="tag empty">empty</span>}
-                    {patch.noMessage && <span className="tag no-message">no message</span>}
-                    {patch.description}
+                    {noMessage && <span className="tag no-message">no message</span>}
+                    {description}
                 </td>
                 <FileCount patchId={patch.id} />
             </tr>

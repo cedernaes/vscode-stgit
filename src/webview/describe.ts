@@ -1,6 +1,23 @@
-import type { StGitChangeKind, StGitConflictStages, StGitViewFile } from "@/stgit-webview";
+import type { StGitChangeKind, StGitConflictStages, StGitViewFile, StGitViewRow } from "@/stgit-webview";
 
-// How the web view describes the changes that the extension sends as Git reports them
+// How the web view describes the patches and changes that the extension sends as StGit and Git report them
+
+// What the row of a patch, a commit of the history, the Index or the Work Tree says
+export function rowDescription(row: StGitViewRow): string {
+    switch (row.kind) {
+        case "I":
+            return "Index";
+        case "W":
+            return row.untracked ? "Work Tree [+untracked]" : "Work Tree";
+        default:
+            return row.longMessage ? `${row.title} […]` : row.title;
+    }
+}
+
+// A patch or commit with an empty commit message
+export function hasNoMessage(row: StGitViewRow): boolean {
+    return !rowDescription(row);
+}
 
 const changeKinds: Record<StGitChangeKind, string> = {
     M: "Modified",

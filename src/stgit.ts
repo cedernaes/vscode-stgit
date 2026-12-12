@@ -137,11 +137,15 @@ abstract class Patch {
 
     constructor(
         protected readonly reader: RepoReader,
-        public readonly description: string,
+        // The first line of the commit message; for a commit of the history, the line that the history format gives
+        public readonly title: string,
         public readonly label: string,
         public readonly kind: "+" | "-" | "H" | "I" | "W",
         public readonly empty: boolean,
-        private readonly symbol: "+" | "-" | ">" | " " = " ",
+        // The commit message has more lines than its first
+        public readonly longMessage = false,
+        // The status that `stg series` reports for a patch
+        public readonly seriesStatus?: SeriesEntry["status"],
     ) {}
 
     get rowId(): string {
@@ -159,10 +163,6 @@ abstract class Patch {
 
     get isExpanded(): boolean {
         return this.expanded !== false;
-    }
-
-    get statusSymbol(): string {
-        return this.symbol;
     }
 
     // Takes over the view state of the row this patch replaces, which the user may have changed while this patch was loading
@@ -246,19 +246,17 @@ abstract class Patch {
     }
 }
 
-export function formatCommitDescription(description: string, commitMessage: string): string {
-    const hasBody = commitMessage
+export function hasMoreLines(commitMessage: string): boolean {
+    return commitMessage
         .split(/\r?\n/)
         .slice(1)
         .some((line) => line.trim() !== "");
-    return hasBody ? `${description} […]` : description;
 }
 
 export class StGitPatch extends Patch {
     static fromSeries(entry: SeriesEntry, commitMessage: string, reader: RepoReader): Patch {
         const kind = entry.status === "-" ? "-" : "+";
-        const symbol = entry.status as "+" | "-" | ">";
-        const patch = new this(reader, formatCommitDescription(entry.description, commitMessage), entry.name, kind, entry.empty, symbol);
+        const patch = new this(reader, entry.description, entry.name, kind, entry.empty, hasMoreLines(commitMessage), entry.status);
         patch.sha = entry.sha;
         return patch;
     }
@@ -267,9 +265,9 @@ export class StGitPatch extends Patch {
 export class WorkTree extends Patch {
     constructor(
         reader: RepoReader,
-        private readonly unknownFilesVisible: boolean,
+        readonly unknownFilesVisible: boolean,
     ) {
-        super(reader, `Work Tree${unknownFilesVisible ? " [+untracked]" : ""}`, "", "W", false);
+        super(reader, "", "", "W", false);
         this.expanded = "kept";
     }
     private async fetchUnknownFiles(): Promise<string> {
@@ -298,7 +296,7 @@ export class WorkTree extends Patch {
 
 export class Index extends Patch {
     constructor(reader: RepoReader) {
-        super(reader, "Index", "", "I", false);
+        super(reader, "", "", "I", false);
         this.expanded = "kept";
     }
     protected async doFetchDetails(): Promise<void> {
@@ -352,8 +350,8 @@ async function getHistoryFormat(reader: RepoReader): Promise<string> {
 
 export class History extends Patch {
     protected sha: string;
-    constructor(reader: RepoReader, sha: string, description: string) {
-        super(reader, description, "", "H", false);
+    constructor(reader: RepoReader, sha: string, title: string, longMessage = false) {
+        super(reader, title, "", "H", false, longMessage);
         this.sha = sha;
     }
     static async fromRev(reader: RepoReader, rev: string, limit: number) {
@@ -371,7 +369,7 @@ export class History extends Patch {
             const sha = fields[i].trim();
             const title = fields[i + 1].trim();
             const description = fields[i + 2].trim();
-            history.push(new History(reader, sha, formatCommitDescription(title, description)));
+            history.push(new History(reader, sha, title, hasMoreLines(description)));
         }
         return history;
     }
@@ -569,9 +567,10 @@ class StGitDoc {
             rows: this.patches.map((patch) => ({
                 id: patch.rowId,
                 kind: patch.kind,
-                symbol: patch.statusSymbol,
-                description: patch.description,
-                noMessage: patch.kind !== "I" && patch.kind !== "W" && !patch.description,
+                status: patch.seriesStatus,
+                title: patch.title,
+                longMessage: patch.longMessage,
+                untracked: patch instanceof WorkTree ? patch.unknownFilesVisible : undefined,
                 expanded: patch.isExpanded,
                 marked: patch.marked,
                 empty: patch.empty,
@@ -1001,7 +1000,7 @@ class StGitDoc {
             return;
         }
         const labels = patches.map((p) => p.label);
-        const descriptions = patches.map((p, i) => `${i + 1} - ${p.description}`);
+        const descriptions = patches.map((p, i) => `${i + 1} - ${p.title}${p.longMessage ? " […]" : ""}`);
         const desc = await window.showQuickPick(descriptions, {
             placeHolder: "Select commit comment:",
         });

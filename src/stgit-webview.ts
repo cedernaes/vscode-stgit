@@ -33,18 +33,24 @@ export interface StGitViewFile {
     highlighted: boolean;
 }
 
+// A patch, a commit of the history, the Index or the Work Tree, as StGit and Git report it; the webview decides how to show it
 export interface StGitViewRow {
     id: string;
-    kind: string;
-    symbol: string;
-    description: string;
+    // + or - for an applied or unapplied patch, H for a commit of the history, I for the Index and W for the Work Tree
+    kind: "+" | "-" | "H" | "I" | "W";
+    // The status that `stg series` reports for a patch: + applied, > the topmost applied, - unapplied, ! hidden
+    status?: "+" | ">" | "-" | "!";
+    // The first line of the commit message; for a commit of the history, the line that the history format gives
+    title: string;
+    // The commit message has more lines than its first
+    longMessage?: boolean;
+    // The Work Tree also lists untracked files
+    untracked?: boolean;
     expanded: boolean;
     marked: boolean;
     empty: boolean;
     highlighted: boolean;
     files: StGitViewFile[];
-    // The commit message, and so the description, is empty
-    noMessage?: boolean;
 }
 
 export interface StGitViewState {
