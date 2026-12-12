@@ -19,11 +19,6 @@ function patchFromSeries(line: string, commitMessage: string, reader: RepoReader
 suite("Extension Test Suite", () => {
     vscode.window.showInformationMessage("Start all tests.");
 
-    test("Sample test", () => {
-        assert.strictEqual(-1, [1, 2, 3].indexOf(5));
-        assert.strictEqual(-1, [1, 2, 3].indexOf(0));
-    });
-
     test("Formats multiline commit descriptions", () => {
         assert.strictEqual(formatCommitDescription("Title", "Title\n\nBody\n"), "Title […]");
         assert.strictEqual(formatCommitDescription("Title", "Title\n\n   \n"), "Title");
