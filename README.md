@@ -39,7 +39,7 @@ In Review mode, the side diff follows the selected patch or file without taking 
 
 ## Requirements
 
-This extension requires StGit to be installed (the executable is called `stg`). The tool is available in most distributions (e.g. through "`brew install stgit`" on macOS). It can also be downloaded from GitHub [here](https://stacked-git.github.io).
+This extension requires StGit 2.0 or later (the executable is called `stg`). The tool is available in most distributions (e.g. through "`brew install stgit`" on macOS). It can also be downloaded from GitHub [here](https://stacked-git.github.io).
 
 > [!IMPORTANT]
 >
