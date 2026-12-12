@@ -149,7 +149,3 @@ export async function withTempDir<X>(callback: (tmpdir: string) => X | Promise<X
         });
     }
 }
-
-export function sleep(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
