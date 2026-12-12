@@ -772,9 +772,6 @@ class StGitDoc {
         );
     }
 
-    reloadWorkTree() {
-        this.reloadIndexAndWorkTree();
-    }
     warnAboutMissingStGit() {
         if (!this.warnedAboutMissingStgBinary) {
             this.warnedAboutMissingStgBinary = true;
@@ -1670,7 +1667,7 @@ class StGitDoc {
     }
     toggleShowingUnknownFiles() {
         this.unknownFilesVisible = !this.unknownFilesVisible;
-        this.reloadWorkTree();
+        this.reloadIndexAndWorkTree();
     }
 
     private moveCursorToNextPatch() {
@@ -1800,7 +1797,7 @@ class StGitMode {
             cmd("help", () => this.stgit?.help()),
             cmd("navigateToParent", () => this.stgit?.navigateToParent()),
             workspace.onDidSaveTextDocument(() => {
-                this.stgit?.reloadWorkTree();
+                this.stgit?.reloadIndexAndWorkTree();
             }),
             window.onDidChangeActiveTextEditor((editor) => {
                 if (editor?.document.uri.scheme === "file" && this.stgit) {
