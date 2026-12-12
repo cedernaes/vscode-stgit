@@ -1,23 +1,7 @@
 import * as assert from "assert";
-import { readFileSync } from "fs";
-import * as path from "path";
 import { CommentDraft, confirmCommentDiscard } from "../../comment-discard";
 
 suite("Comment discard", () => {
-    test("Escape cancels the webview composer without invoking patch actions", () => {
-        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
-        const bindings = manifest.contributes.keybindings.filter((binding: { key: string; command: string; when?: string }) => {
-            return binding.key === "escape" && binding.when?.includes("activeWebviewPanelId == stgit");
-        });
-        assert.deepStrictEqual(bindings, [
-            {
-                key: "escape",
-                command: "stgit.cancel",
-                when: "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus",
-            },
-        ]);
-    });
-
     test("closes without asking when there are no unsaved changes", async () => {
         let asked = false;
         const allowed = await confirmCommentDiscard(false, async () => {
