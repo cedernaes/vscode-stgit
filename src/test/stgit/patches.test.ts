@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { templateMessage, templateMessageLine } from "../../patch-template";
+import { templateMessage, templateMessageLine } from "@/patch-template";
 import { stg } from "./recorder";
 import { Repository } from "./repository";
 

@@ -4,11 +4,12 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
-import { getStGitVersion } from "../../git";
-import { parseSeriesLine, RepoReader } from "../../repo-reader";
-import { RepositoryInfo } from "../../repo";
-import { formatCommitDescription, History, StGitPatch, WorkTree } from "../../stgit";
+import { findHunkTargetLine, HunkTarget } from "@/diff-mode";
+import { getStGitVersion } from "@/git";
+import { parseSeriesLine, RepoReader } from "@/repo-reader";
+import { RepositoryInfo } from "@/repo";
+import { formatCommitDescription, History, StGitPatch, WorkTree } from "@/stgit";
+import { useStGitConfig } from "./stgit-config";
 
 // Builds a patch the way the patch list does, from one line of `stg series`
 function patchFromSeries(line: string, commitMessage: string, reader: RepoReader) {
@@ -16,6 +17,8 @@ function patchFromSeries(line: string, commitMessage: string, reader: RepoReader
 }
 
 suite("Extension Test Suite", () => {
+    useStGitConfig();
+
     test("Formats multiline commit descriptions", () => {
         assert.strictEqual(formatCommitDescription("Title", "Title\n\nBody\n"), "Title […]");
         assert.strictEqual(formatCommitDescription("Title", "Title\n\n   \n"), "Title");

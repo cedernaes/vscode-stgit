@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import * as commands from "../../stg-commands";
+import * as commands from "@/stg-commands";
 import { ran } from "./recorder";
 
 // The command lines that differ with the options, as the extension runs them

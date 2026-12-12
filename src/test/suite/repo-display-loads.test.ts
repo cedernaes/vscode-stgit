@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { RepoDisplayLoads, RepoReader } from "../../repo-reader";
+import { RepoDisplayLoads, RepoReader } from "@/repo-reader";
 
 function deferred<T>() {
     let resolve!: (value: T) => void;

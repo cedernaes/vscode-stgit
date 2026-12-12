@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { formatUpstream } from "../../branch-label";
+import { formatUpstream } from "@/branch-label";
 
 suite("Branch label", () => {
     test("abbreviates an upstream with the same name as the branch", () => {

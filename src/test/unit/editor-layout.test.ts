@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { EditorLayout, addColumnOnRight, isStackedBelow } from "../../editor-layout";
+import { EditorLayout, addColumnOnRight, isStackedBelow } from "@/editor-layout";
 
 suite("Editor layout", () => {
     test("finds a group directly under another, just as wide", () => {

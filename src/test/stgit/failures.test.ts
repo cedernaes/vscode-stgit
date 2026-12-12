@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { errorLine } from "../../error-line";
+import { errorLine } from "@/error-line";
 import { stg } from "./recorder";
 import { execute, Repository } from "./repository";
 

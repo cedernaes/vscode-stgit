@@ -13,7 +13,7 @@ import {
     runCli,
     setLockVersion,
     setPackageVersion,
-} from "../../release";
+} from "@/release";
 
 const changelog = [
     "# Changelog",

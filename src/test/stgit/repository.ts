@@ -3,8 +3,8 @@ import { spawnSync } from "child_process";
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { commitDiffArgs, parseSeriesLine, RepoReader, SeriesEntry } from "../../repo-reader";
-import type { run as extensionRun, runCommand as extensionRunCommand } from "../../util";
+import { commitDiffArgs, parseSeriesLine, RepoReader, SeriesEntry } from "@/repo-reader";
+import type { run as extensionRun, runCommand as extensionRunCommand } from "@/util";
 import { stg } from "./recorder";
 
 // The repositories of a run, and a home directory with the only Git configuration that git and StGit read

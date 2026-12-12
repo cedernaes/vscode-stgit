@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { templateMessage, templateMessageLine } from "../../patch-template";
+import { templateMessage, templateMessageLine } from "@/patch-template";
 
 // As `stg new --save-template -` and `stg edit --save-template -` print them
 const footer = [

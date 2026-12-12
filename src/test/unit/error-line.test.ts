@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { errorLine } from "../../error-line";
+import { errorLine } from "@/error-line";
 
 suite("Error line", () => {
     test("is the error of a rebase that stops at a conflict, not what StGit did before it", () => {

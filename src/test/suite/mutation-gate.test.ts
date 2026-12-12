@@ -1,8 +1,8 @@
 import * as assert from "assert";
 import { readFileSync } from "fs";
 import * as path from "path";
-import { MutationGate, viewCommands } from "../../mutation-gate";
-import { RepoDisplayLoads } from "../../repo-reader";
+import { MutationGate, viewCommands } from "@/mutation-gate";
+import { RepoDisplayLoads } from "@/repo-reader";
 
 suite("Mutation gate", () => {
     test("starts a mutation without waiting for an in-flight read and discards its result", async () => {

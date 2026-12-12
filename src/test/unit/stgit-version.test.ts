@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { isOlderThanMinimum, parseStGitVersion } from "../../stgit-version";
+import { isOlderThanMinimum, parseStGitVersion } from "@/stgit-version";
 
 suite("StGit version", () => {
     test("reads the version that StGit 2 prints with --short", () => {

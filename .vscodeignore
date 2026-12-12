@@ -2,7 +2,7 @@
 !CHANGELOG.md
 !images/icon.png
 !LICENSE*
-!out/*.js
+!out/extension.js
 !out/webview/*
 !package.json
 !README.md

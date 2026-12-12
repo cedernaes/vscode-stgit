@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { LatestLoad, parseSeriesLine, RepoReader, SeriesEntry } from "../../repo-reader";
+import { LatestLoad, parseSeriesLine, RepoReader, SeriesEntry } from "@/repo-reader";
 
 suite("Repo-bound display loads", () => {
     const unexpectedError = (error: unknown) => {

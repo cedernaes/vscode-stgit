@@ -4,7 +4,7 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { messageScheme } from "../../message-editor";
+import { messageScheme } from "@/message-editor";
 
 // Up to 20 seconds: the webview of the StGit pane can take that long to load on a busy machine
 async function until(what: string, condition: () => boolean) {
