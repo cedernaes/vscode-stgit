@@ -449,7 +449,6 @@ class StGitDoc {
     // Stack of parent repos with their relative paths for navigation
     private parentRepoStack: {
         repo: RepositoryInfo;
-        relativePath: string;
         submodulePath: string;
     }[] = [];
     private relativePathFromRoot = "";
