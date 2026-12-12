@@ -303,9 +303,10 @@ suite("Extension Test Suite", () => {
             },
         );
         const workTree = new WorkTree(reader, true);
-        assert.deepStrictEqual(workTree.getLines(), ["   ▾ Work Tree [+untracked]", "     <no files>"]);
+        assert.strictEqual(workTree.description, "Work Tree [+untracked]");
         await workTree.toggleExpanded();
-        assert.deepStrictEqual(workTree.getLines(), ["   ▸ Work Tree [+untracked]"]);
+        assert.strictEqual(workTree.isExpanded, false);
+        assert.strictEqual(workTree.description, "Work Tree [+untracked]");
     });
 
     test("Shows the expansion state of committed history", async () => {
