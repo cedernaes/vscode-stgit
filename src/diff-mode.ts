@@ -452,7 +452,7 @@ class DiffMode {
 
         // Ensure that we only try to split an actual hunk
         const hunk = this.findHunk(editor.document, line);
-        if (!hunk || line < hunk.line || line >= line + hunk.numHunkLines) {
+        if (!hunk || line < hunk.line) {
             return;
         }
 
