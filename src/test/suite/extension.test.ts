@@ -309,7 +309,7 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(workTree.description, "Work Tree [+untracked]");
     });
 
-    test("Shows the expansion state of committed history", async () => {
+    test("Starts with committed history collapsed and toggles its expansion", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
             {
@@ -318,11 +318,13 @@ suite("Extension Test Suite", () => {
             },
         );
         const [commit] = await History.fromRev(reader, "HEAD", 1);
-        assert.deepStrictEqual(commit.getLines(), ["▸ abc12   Committed change"]);
+        assert.strictEqual(commit.description, "abc12   Committed change");
+        assert.strictEqual(commit.isExpanded, false);
         await commit.toggleExpanded();
-        assert.deepStrictEqual(commit.getLines(), ["▾ abc12   Committed change", "     <no files>"]);
+        assert.strictEqual(commit.isExpanded, true);
+        assert.deepStrictEqual(commit.deltas, []);
         await commit.toggleExpanded();
-        assert.deepStrictEqual(commit.getLines(), ["▸ abc12   Committed change"]);
+        assert.strictEqual(commit.isExpanded, false);
     });
 
     test("Registers StGit webview actions without a virtual document", async () => {
