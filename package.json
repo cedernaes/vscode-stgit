@@ -103,10 +103,6 @@
                 {
                     "command": "stgit.discardCommitMessage",
                     "when": "stgitEditing"
-                },
-                {
-                    "command": "stgit.completePatchEdit",
-                    "when": "false"
                 }
             ]
         },
@@ -130,11 +126,6 @@
             }
         ],
         "commands": [
-            {
-                "command": "stgit.completePatchEdit",
-                "category": "StGit",
-                "title": "Update"
-            },
             {
                 "command": "stgit.submitComment",
                 "category": "StGit",
