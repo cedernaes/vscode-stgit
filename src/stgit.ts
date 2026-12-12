@@ -23,8 +23,6 @@ import { run, runAndReportErrors, runCommand } from "./util";
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
 
 interface IndexStageInfo {
-    perm: string;
-    sha: string;
     stage: number;
 }
 type DeltaKind = keyof typeof Delta.STATUS_MESSAGE;
@@ -337,11 +335,7 @@ export class Index extends Patch {
                 for (const e of entries) {
                     const m = e.match(regexp);
                     if (m?.[4] === d.path) {
-                        indexStageInfo.push({
-                            perm: m[1],
-                            sha: m[2],
-                            stage: parseInt(m[3]),
-                        });
+                        indexStageInfo.push({ stage: parseInt(m[3]) });
                     }
                 }
                 d.attachIndexStageInfo(indexStageInfo);
