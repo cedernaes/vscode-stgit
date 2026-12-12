@@ -2,15 +2,10 @@
 // Copyright (C) 2026, Erasmus Cedernaes
 // SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
 
-import * as os from "os";
-import * as fs from "fs";
-import * as fs_prom from "fs/promises";
-import * as path from "path";
 import { spawn } from "child_process";
 import { log, logCommand, info } from "./extension";
 import { RepositoryInfo } from "./repo";
 import { getStGitConfig } from "./config";
-import { hasStGit2 } from "./git";
 
 type Command = "stg" | "git";
 
@@ -76,12 +71,12 @@ export async function runCommand(command: Command, args: string[], opts?: RunOpt
     });
 
     let exitCode = -1;
-    await new Promise<void>((resolve, _) => {
+    await new Promise<void>((resolve) => {
         proc.on("close", (code) => {
             exitCode = code ?? 1;
             resolve();
         });
-        proc.on("error", (err) => {
+        proc.on("error", () => {
             exitCode = -1;
             resolve();
         });
@@ -109,16 +104,7 @@ export async function run(command: Command, args: string[], opts?: RunOpts): Pro
 export async function runAndReportErrors(command: Command, args: string[], opts?: RunOpts): Promise<CommandResult> {
     const result = await runCommand(command, args, opts);
     if (result.ecode !== 0) {
-        let estr = result.stderr;
-        if (command === "stg" && !(await hasStGit2())) {
-            const m = estr
-                .split("\n")
-                .filter((s) => s.includes(":"))
-                .join("\n");
-            if (m) {
-                estr = m;
-            }
-        }
+        const estr = result.stderr;
         if (opts?.errorMsg) {
             info(opts.errorMsg);
             log(estr);
@@ -131,25 +117,4 @@ export async function runAndReportErrors(command: Command, args: string[], opts?
         }
     }
     return result;
-}
-
-/**
- * Create a temporary directory and run calllback. The
- * directory, and its contents, is removed when the callback is finished.
- * @param callback callback to run
- * @returns promise which resolves to the callback return value
- */
-export async function withTempDir<X>(callback: (tmpdir: string) => X | Promise<X>): Promise<X> {
-    const tempDir = await fs_prom.mkdtemp(path.join(os.tmpdir(), "stgit-tmp"));
-    try {
-        return await callback(tempDir);
-    } finally {
-        fs.rm(tempDir, { recursive: true, force: true }, (err) => {
-            /**/
-        });
-    }
-}
-
-export function sleep(ms: number) {
-    return new Promise((resolve) => setTimeout(resolve, ms));
 }

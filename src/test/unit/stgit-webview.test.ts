@@ -929,6 +929,20 @@ suite("StGit webview", () => {
         assert.match(review.when, /!stgitEditing/);
     });
 
+    test("Escape cancels the webview composer without invoking patch actions", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const bindings = manifest.contributes.keybindings.filter((binding: { key: string; command: string; when?: string }) => {
+            return binding.key === "escape" && binding.when?.includes("activeWebviewPanelId == stgit");
+        });
+        assert.deepStrictEqual(bindings, [
+            {
+                key: "escape",
+                command: "stgit.cancel",
+                when: "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus",
+            },
+        ]);
+    });
+
     // Starts the compiled bundle the way VS Code does when it creates the webview again: only the saved state is carried over.
     async function openWebview(saved: unknown) {
         const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {

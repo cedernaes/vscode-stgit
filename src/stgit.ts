@@ -5,12 +5,11 @@
 import * as vscode from "vscode";
 import { commands, window, workspace } from "vscode";
 import { formatUpstream } from "./branch-label";
-import { confirmCommentDiscard } from "./comment-discard";
 import { getStGitConfig } from "./config";
 import { openAndShowDiffDocument, openDiffDocument, refreshDiff } from "./diff-provider";
 import { EditorLayout, addColumnOnRight } from "./editor-layout";
 import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
-import { uncommitFiles } from "./git";
+import { getStGitVersion, uncommitFiles } from "./git";
 import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./message-editor";
 import { MutationGate } from "./mutation-gate";
 import { templateMessage, templateMessageLine } from "./patch-template";
@@ -19,13 +18,12 @@ import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
 import { isStGitSelection, nextMarkablePatchId, StGitChangeTotals, StGitFileMotion, StGitLineCounts, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
 import { run, runAndReportErrors, runCommand } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
 
 interface IndexStageInfo {
-    perm: string;
-    sha: string;
     stage: number;
 }
 type DeltaKind = keyof typeof Delta.STATUS_MESSAGE;
@@ -97,19 +95,6 @@ export class Delta {
         }
         return "";
     }
-    get docLine() {
-        const what = Delta.STATUS_MESSAGE[this.status];
-        const similarity = this.status === "R" ? ` ${Number(this.score)}%` : "";
-        const s = `${what}${similarity}${this.permissionDelta}`;
-        const dest = this.destPath ? ` -> ${this.destPath}` : "";
-        const submoduleMarker = this.isSubmodule ? " [submodule]" : "";
-        const s2 = `     ${s.padEnd(16)} ${this.path}${dest}${submoduleMarker}`;
-        const sinfo = this.stageInfoString;
-        if (!sinfo && !dest && !submoduleMarker) {
-            return s2;
-        }
-        return `${s2.padEnd(50)} ${sinfo}`;
-    }
     get statusLabel() {
         const similarity = this.status === "R" ? ` ${Number(this.score)}%` : "";
         return `${Delta.STATUS_MESSAGE[this.status]}${similarity}${this.permissionDelta}${this.stageInfoString ? ` ${this.stageInfoString}` : ""}`;
@@ -164,11 +149,6 @@ abstract class Patch {
     private detailsFetcher: Promise<void> | null = null;
     private commitMessage: string | null = null;
     private changeLineCounts?: StGitLineCounts;
-
-    // Line number for this patch in the StGit window
-    lineNum = 0;
-    // Number of lines displayed in the StGit window
-    lineCount = 0;
 
     constructor(
         protected readonly reader: RepoReader,
@@ -225,27 +205,12 @@ abstract class Patch {
         this.deltas = deltas;
         this.changeLineCounts = lineCounts;
     }
-    getLines(): string[] {
-        const m = this.marked ? "*" : " ";
-        const empty = this.empty ? "(empty) " : "";
-        const caret = this.expanded ? "▾" : "▸";
-        const lines = [`${this.symbol}${m} ${caret} ${empty}${this.description}`];
-        if (this.expanded) {
-            for (const d of this.deltas) {
-                lines.push(d.docLine);
-            }
-            if (!this.deltas.length) {
-                lines.push("     <no files>");
-            }
-        }
-        return lines;
-    }
-    updateLineSpan(lineNum: number, lineCount: number) {
-        this.lineNum = lineNum;
-        this.lineCount = lineCount;
-    }
 
-    protected abstract doFetchDetails(): Promise<void>;
+    // The files of the row's commit; the Index and the Work Tree list their changes instead
+    protected async doFetchDetails(): Promise<void> {
+        const tree = await this.reader.readCommitFiles(this.sha!);
+        this.deltas = Delta.fromDiff(tree);
+    }
 
     setMarked(marked: boolean): boolean {
         if (this.kind !== "+" && this.kind !== "-") {
@@ -266,14 +231,9 @@ abstract class Patch {
         return this.detailsFetcher;
     }
 
-    async getSha(): Promise<string | null> {
-        await this.fetchDetails();
-        return this.sha;
-    }
-
     async getCommitMessage(): Promise<string | null> {
         if (!this.commitMessage) {
-            const sha = await this.getSha();
+            const sha = this.sha;
             if (sha) {
                 this.commitMessage = await this.reader.run("git", ["show", "-s", "--format=%B", sha]);
             }
@@ -316,11 +276,6 @@ export class StGitPatch extends Patch {
         const patch = new this(reader, formatCommitDescription(entry.description, commitMessage), entry.name, kind, entry.empty, symbol);
         patch.sha = entry.sha;
         return patch;
-    }
-    protected async doFetchDetails(): Promise<void> {
-        this.sha ??= await this.reader.run("stg", ["id", "--", this.label]);
-        const tree = await this.reader.readCommitFiles(this.sha);
-        this.deltas = Delta.fromDiff(tree);
     }
 }
 
@@ -375,11 +330,7 @@ export class Index extends Patch {
                 for (const e of entries) {
                     const m = e.match(regexp);
                     if (m?.[4] === d.path) {
-                        indexStageInfo.push({
-                            perm: m[1],
-                            sha: m[2],
-                            stage: parseInt(m[3]),
-                        });
+                        indexStageInfo.push({ stage: parseInt(m[3]) });
                     }
                 }
                 d.attachIndexStageInfo(indexStageInfo);
@@ -419,15 +370,6 @@ export class History extends Patch {
     constructor(reader: RepoReader, sha: string, description: string) {
         super(reader, description, "", "H", false);
         this.sha = sha;
-    }
-    getLines(): string[] {
-        const lines = super.getLines();
-        lines[0] = `${this.expanded ? "▾" : "▸"} ${this.description}`;
-        return lines;
-    }
-    protected async doFetchDetails(): Promise<void> {
-        const tree = await this.reader.readCommitFiles(this.sha);
-        this.deltas = Delta.fromDiff(tree);
     }
     static async fromRev(reader: RepoReader, rev: string, limit: number) {
         if (limit === 0) {
@@ -487,6 +429,9 @@ class StGitDoc {
     private stgMissing = false;
     private branchInitialized = true;
     private warnedAboutMissingStgBinary = false;
+    // The version of StGit when it is older than the extension needs
+    private oldStGitVersion: string | null = null;
+    private warnedAboutOldStGit = false;
     private historySize = 5;
     private loadedHistorySize = 5;
     private branchName: string | null = null;
@@ -498,7 +443,6 @@ class StGitDoc {
     // Stack of parent repos with their relative paths for navigation
     private parentRepoStack: {
         repo: RepositoryInfo;
-        relativePath: string;
         submodulePath: string;
     }[] = [];
     private relativePathFromRoot = "";
@@ -617,12 +561,14 @@ class StGitDoc {
             submodule: this.relativePathFromRoot,
             notice: this.stgMissing
                 ? "StGit is not installed (stg binary missing)"
-                : !this.branchInitialized
-                  ? "Initialize this branch for StGit"
-                  : this.needRepair
-                    ? "StGit repair needed (Ctrl+U G)"
-                    : "",
-            noticeCommand: this.stgMissing ? "" : !this.branchInitialized ? "stgit.initializeBranch" : this.needRepair ? "stgit.repair" : "",
+                : this.oldStGitVersion
+                  ? `StGit ${minimumStGitVersion} or later is required (found ${this.oldStGitVersion})`
+                  : !this.branchInitialized
+                    ? "Initialize this branch for StGit"
+                    : this.needRepair
+                      ? "StGit repair needed (Ctrl+U G)"
+                      : "",
+            noticeCommand: this.stgMissing || this.oldStGitVersion ? "" : !this.branchInitialized ? "stgit.initializeBranch" : this.needRepair ? "stgit.repair" : "",
             selected: this.selectedRow,
             selectionVersion: this.selectionVersion,
             loading: this.running || this.loading,
@@ -638,7 +584,7 @@ class StGitDoc {
             rows: this.patches.map((patch) => ({
                 id: patch.rowId,
                 kind: patch.kind,
-                symbol: patch.statusSymbol || (patch.kind === "I" ? "◫" : patch.kind === "W" ? "◇" : "○"),
+                symbol: patch.statusSymbol,
                 description: patch.description,
                 noMessage: patch.kind !== "I" && patch.kind !== "W" && !patch.description,
                 expanded: patch.isExpanded,
@@ -730,6 +676,10 @@ class StGitDoc {
                 if (this.stgMissing) {
                     this.warnAboutMissingStGit();
                 }
+                this.oldStGitVersion = isOlderThanMinimum(state.stgitVersion) ? state.stgitVersion : null;
+                if (this.oldStGitVersion) {
+                    this.warnAboutOldStGit(this.oldStGitVersion);
+                }
                 const shown = new Map(this.patches.map((patch) => [patch.rowId, patch]));
                 for (const patch of [...state.patches, ...state.history]) {
                     patch.useCachedFiles();
@@ -759,11 +709,12 @@ class StGitDoc {
     }
 
     private async readSeries(reader: RepoReader) {
-        const [branch, upstream, { series, entries, gitHead, needRepair }, base] = await Promise.all([
+        const [branch, upstream, { series, entries, gitHead, needRepair }, base, stgitVersion] = await Promise.all([
             reader.run("git", ["symbolic-ref", "--short", "HEAD"]),
             reader.run("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { inhibitLogging: true }),
             reader.readPatchSeries(),
             reader.run("stg", ["id", "--", "{base}"]),
+            getStGitVersion(),
         ]);
         const messagesBySha = new Map<string, string>();
         if (entries.length) {
@@ -789,6 +740,7 @@ class StGitDoc {
             history,
             historySize,
             needRepair,
+            stgitVersion: stgitVersion ?? "",
         };
     }
 
@@ -815,13 +767,16 @@ class StGitDoc {
         );
     }
 
-    reloadWorkTree() {
-        this.reloadIndexAndWorkTree();
-    }
     warnAboutMissingStGit() {
         if (!this.warnedAboutMissingStgBinary) {
             this.warnedAboutMissingStgBinary = true;
             window.showErrorMessage("StGit binary (stg) not found");
+        }
+    }
+    warnAboutOldStGit(version: string) {
+        if (!this.warnedAboutOldStGit) {
+            this.warnedAboutOldStGit = true;
+            void window.showErrorMessage(`StGit ${minimumStGitVersion} or later is required, but StGit ${version} is installed`);
         }
     }
     async refresh(extraArgs: string[] = []) {
@@ -846,9 +801,6 @@ class StGitDoc {
         const p = this.curPatch;
         if (!marked.length && p && this.applied.includes(p)) {
             marked.push(p);
-        }
-        if (!marked) {
-            return;
         }
         if (marked.length !== 1) {
             info("More than one patch is selected.");
@@ -969,7 +921,7 @@ class StGitDoc {
         }
     }
     async copyCommitSha() {
-        const sha = await this.curPatch?.getSha();
+        const sha = this.curPatch?.commitSha;
         if (!sha) {
             return;
         }
@@ -1010,16 +962,6 @@ class StGitDoc {
             this.reload();
         }
     }
-    async commentCreatePatch() {
-        if (this.editing?.kind === "create") {
-            await this.submitComment();
-        }
-    }
-    async completePatchEdit() {
-        if (this.editing?.kind === "edit") {
-            await this.submitComment();
-        }
-    }
     focusWindow() {
         if (!this.disposed) {
             this.panel.reveal();
@@ -1047,13 +989,13 @@ class StGitDoc {
         await this.closeAllDiffEditors();
         this.focusWindow();
     }
-    private confirmDiscardComment(): Promise<boolean> {
+    private async confirmDiscardComment(): Promise<boolean> {
         const normalize = (text: string) => text.replace(/\r\n/g, "\n");
-        const hasChanges = !!this.editing && normalize(this.editing.editor.text) !== normalize(this.editing.initialBody);
-        return confirmCommentDiscard(hasChanges, async () => {
-            const choice = await window.showWarningMessage("Close the commit message editor? Unsaved changes may be lost.", { modal: true }, "Discard and Close");
-            return choice === "Discard and Close";
-        });
+        if (!this.editing || normalize(this.editing.editor.text) === normalize(this.editing.initialBody)) {
+            return true;
+        }
+        const choice = await window.showWarningMessage("Close the commit message editor? Unsaved changes may be lost.", { modal: true }, "Discard and Close");
+        return choice === "Discard and Close";
     }
     async cancel() {
         if (this.editing?.kind === "create" && !this.editing.editor.text) {
@@ -1064,13 +1006,6 @@ class StGitDoc {
             return;
         }
         await this.closeCommentEditor();
-    }
-    async cancelEmptyComment() {
-        if (this.editing?.kind === "create" && !this.editing.editor.text) {
-            await this.closeCommentEditor();
-        } else {
-            await this.cancel();
-        }
     }
     async squashPatches() {
         const patches = this.patches.filter((p) => p.marked);
@@ -1183,7 +1118,7 @@ class StGitDoc {
             return;
         }
         const delta = this.curChange;
-        const sha = await patch.getSha();
+        const sha = patch.commitSha;
         const mergeMode = patch.kind === "I" && delta ? await this.selectMergeDiffMode(delta) : "";
         if (mergeMode === null) {
             return;
@@ -1652,11 +1587,9 @@ class StGitDoc {
         const change = this.curChange;
         if (patch?.kind === "I") {
             if (change) {
-                log(["git", "restore", "-WS", "--", change.path].join(" "));
                 await run("git", ["restore", "-WS", "--", change.path]);
             } else {
                 const files = patch.deltas.map((d) => d.path);
-                log(["git", "restore", "-WS", "--", ...files].join(" '"));
                 await run("git", ["restore", "-WS", "--", ...files]);
             }
         } else if (patch?.kind === "W") {
@@ -1730,7 +1663,7 @@ class StGitDoc {
     }
     toggleShowingUnknownFiles() {
         this.unknownFilesVisible = !this.unknownFilesVisible;
-        this.reloadWorkTree();
+        this.reloadIndexAndWorkTree();
     }
 
     private moveCursorToNextPatch() {
@@ -1836,12 +1769,9 @@ class StGitMode {
             cmd("pushNextPatch", () => this.stgit?.pushNextPatch()),
             cmd("popCurrentPatch", () => this.stgit?.popCurrentPatch()),
             cmd("movePatchesTo", () => this.stgit?.movePatchesTo()),
-            cmd("commentCreatePatch", () => this.stgit?.commentCreatePatch()),
-            cmd("completePatchEdit", () => this.stgit?.completePatchEdit()),
             cmd("submitComment", () => this.stgit?.submitComment()),
             cmd("cancel", () => this.stgit?.cancel()),
             cmd("discardCommitMessage", () => this.stgit?.cancel()),
-            cmd("cancelEmptyComment", () => this.stgit?.cancelEmptyComment()),
             cmd("editCommitMessage", () => this.stgit?.editCommitMessage()),
             cmd("copyCommitSha", () => this.stgit?.copyCommitSha()),
             cmd("squashPatches", () => this.stgit?.squashPatches()),
@@ -1863,7 +1793,7 @@ class StGitMode {
             cmd("help", () => this.stgit?.help()),
             cmd("navigateToParent", () => this.stgit?.navigateToParent()),
             workspace.onDidSaveTextDocument(() => {
-                this.stgit?.reloadWorkTree();
+                this.stgit?.reloadIndexAndWorkTree();
             }),
             window.onDidChangeActiveTextEditor((editor) => {
                 if (editor?.document.uri.scheme === "file" && this.stgit) {

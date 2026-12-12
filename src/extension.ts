@@ -69,7 +69,3 @@ export function activate(context: vscode.ExtensionContext) {
     registerStGitMode(context);
     log("StGit extension activated");
 }
-
-export function deactivate() {
-    // Nothing
-}

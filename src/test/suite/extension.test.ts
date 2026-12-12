@@ -1,16 +1,13 @@
 import * as assert from "assert";
 import { execFileSync } from "child_process";
 import * as fs from "fs/promises";
+import * as os from "os";
 import * as path from "path";
-
-// You can import and use all API from the 'vscode' module
-// as well as import your extension to test it
 import * as vscode from "vscode";
-import { CommentDraft } from "../../comment-discard";
 import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
+import { getStGitVersion } from "../../git";
 import { parseSeriesLine, RepoReader } from "../../repo-reader";
 import { RepositoryInfo } from "../../repo";
-import { correspondingLine } from "../../stage-selection";
 import { formatCommitDescription, History, StGitPatch, WorkTree } from "../../stgit";
 
 // Builds a patch the way the patch list does, from one line of `stg series`
@@ -19,64 +16,6 @@ function patchFromSeries(line: string, commitMessage: string, reader: RepoReader
 }
 
 suite("Extension Test Suite", () => {
-    vscode.window.showInformationMessage("Start all tests.");
-
-    test("Sample test", () => {
-        assert.strictEqual(-1, [1, 2, 3].indexOf(5));
-        assert.strictEqual(-1, [1, 2, 3].indexOf(0));
-    });
-
-    test("Tracks unsaved changes in native comment drafts", async function () {
-        this.timeout(10000);
-        const document = await vscode.workspace.openTextDocument({ content: "Comment draft test" });
-        await vscode.window.showTextDocument(document);
-        const controller = vscode.comments.createCommentController("stgit-discard-test", "StGit discard test");
-        const body = "Original commit message";
-        const commentDraft = new CommentDraft(body);
-        let listener: vscode.Disposable | undefined;
-        let timer: NodeJS.Timeout | undefined;
-        try {
-            const draftOpened = new Promise<vscode.TextDocument>((resolve, reject) => {
-                timer = setTimeout(() => reject(new Error("Comment draft was not exposed as a text document")), 5000);
-                const checkDocument = (draft: vscode.TextDocument) => {
-                    if (draft.uri.scheme === "comment" && draft.getText() === body) {
-                        resolve(draft);
-                    }
-                };
-                const opened = vscode.workspace.onDidOpenTextDocument((draft) => {
-                    if (vscode.window.activeTextEditor?.document === document) {
-                        commentDraft.trackDocument(draft);
-                    }
-                    checkDocument(draft);
-                });
-                const changed = vscode.workspace.onDidChangeTextDocument((event) => checkDocument(event.document));
-                listener = vscode.Disposable.from(opened, changed);
-            });
-            const thread = controller.createCommentThread(document.uri, new vscode.Range(0, 0, 0, 0), [
-                { body, mode: vscode.CommentMode.Editing, author: { name: "Commit Message" } },
-            ]);
-            thread.canReply = false;
-            thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
-            const draft = await draftOpened;
-            assert.strictEqual(draft.getText(), body);
-            assert.strictEqual(commentDraft.hasChanges, false);
-            const edit = new vscode.WorkspaceEdit();
-            edit.insert(draft.uri, new vscode.Position(0, body.length), " changed");
-            assert.strictEqual(await vscode.workspace.applyEdit(edit), true);
-            assert.strictEqual(draft.getText(), `${body} changed`);
-            assert.strictEqual(commentDraft.hasChanges, true);
-            const revert = new vscode.WorkspaceEdit();
-            revert.replace(draft.uri, new vscode.Range(0, 0, 0, draft.getText().length), body);
-            assert.strictEqual(await vscode.workspace.applyEdit(revert), true);
-            assert.strictEqual(commentDraft.hasChanges, false);
-        } finally {
-            clearTimeout(timer);
-            listener?.dispose();
-            controller.dispose();
-            await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
-        }
-    });
-
     test("Formats multiline commit descriptions", () => {
         assert.strictEqual(formatCommitDescription("Title", "Title\n\nBody\n"), "Title […]");
         assert.strictEqual(formatCommitDescription("Title", "Title\n\n   \n"), "Title");
@@ -277,7 +216,28 @@ suite("Extension Test Suite", () => {
         assert.deepStrictEqual(reads, [sha]);
     });
 
-    test("Shows the work-tree expansion state in its header", async () => {
+    test("Reads a patch's commit message without listing its files", async () => {
+        const calls: string[][] = [];
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async (_command, args) => {
+                    calls.push(args);
+                    return "Subject\n\nBody";
+                },
+                runCommand: async (_command, args) => {
+                    calls.push(args);
+                    return { stdout: "", stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const sha = "a".repeat(40);
+        const patch = patchFromSeries(` > ${sha} with-body # Subject`, "Subject\n\nBody\n", reader);
+        assert.strictEqual(await patch.getCommitMessage(), "Subject\n\nBody");
+        assert.deepStrictEqual(calls, [["show", "-s", "--format=%B", sha]]);
+    });
+
+    test("Starts with the work tree expanded and toggles its expansion", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
             {
@@ -286,11 +246,13 @@ suite("Extension Test Suite", () => {
             },
         );
         const workTree = new WorkTree(reader, false);
-        assert.deepStrictEqual(workTree.getLines(), ["   ▾ Work Tree", "     <no files>"]);
+        assert.strictEqual(workTree.description, "Work Tree");
+        assert.strictEqual(workTree.isExpanded, true);
         await workTree.toggleExpanded();
-        assert.deepStrictEqual(workTree.getLines(), ["   ▸ Work Tree"]);
+        assert.strictEqual(workTree.isExpanded, false);
         await workTree.toggleExpanded();
-        assert.deepStrictEqual(workTree.getLines(), ["   ▾ Work Tree", "     <no files>"]);
+        assert.strictEqual(workTree.isExpanded, true);
+        assert.deepStrictEqual(workTree.deltas, []);
     });
 
     test("Shows when untracked files are included, even when collapsed", async () => {
@@ -302,12 +264,13 @@ suite("Extension Test Suite", () => {
             },
         );
         const workTree = new WorkTree(reader, true);
-        assert.deepStrictEqual(workTree.getLines(), ["   ▾ Work Tree [+untracked]", "     <no files>"]);
+        assert.strictEqual(workTree.description, "Work Tree [+untracked]");
         await workTree.toggleExpanded();
-        assert.deepStrictEqual(workTree.getLines(), ["   ▸ Work Tree [+untracked]"]);
+        assert.strictEqual(workTree.isExpanded, false);
+        assert.strictEqual(workTree.description, "Work Tree [+untracked]");
     });
 
-    test("Shows the expansion state of committed history", async () => {
+    test("Starts with committed history collapsed and toggles its expansion", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },
             {
@@ -316,11 +279,75 @@ suite("Extension Test Suite", () => {
             },
         );
         const [commit] = await History.fromRev(reader, "HEAD", 1);
-        assert.deepStrictEqual(commit.getLines(), ["▸ abc12   Committed change"]);
+        assert.strictEqual(commit.description, "abc12   Committed change");
+        assert.strictEqual(commit.isExpanded, false);
         await commit.toggleExpanded();
-        assert.deepStrictEqual(commit.getLines(), ["▾ abc12   Committed change", "     <no files>"]);
+        assert.strictEqual(commit.isExpanded, true);
+        assert.deepStrictEqual(commit.deltas, []);
         await commit.toggleExpanded();
-        assert.deepStrictEqual(commit.getLines(), ["▸ abc12   Committed change"]);
+        assert.strictEqual(commit.isExpanded, false);
+    });
+
+    test("Reads the StGit version without a selected repository", async () => {
+        await vscode.extensions.getExtension("cedernaes.stgit-revived")!.activate();
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        // As when the extension starts, before the StGit window has opened on a repository
+        RepositoryInfo.setSelectedRepo(null);
+        try {
+            assert.match((await getStGitVersion({ forceRefresh: true })) ?? "", /^\d+\.\d+/);
+        } finally {
+            RepositoryInfo.setSelectedRepo(previousRepo);
+        }
+    });
+
+    test("Tells when StGit is older than the extension needs", async function () {
+        this.timeout(30000);
+        await vscode.extensions.getExtension("cedernaes.stgit-revived")!.activate();
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-old-"));
+        // Prints the version as StGit 1.5 does, and fails on the options that StGit 1.x does not have
+        const stg = path.join(dir, "stg");
+        await fs.writeFile(stg, '#!/bin/sh\nif [ "$1" = version ]; then echo "Stacked Git 1.5"; exit 0; fi\necho "unknown option" >&2\nexit 2\n', { mode: 0o755 });
+        const repo = path.join(dir, "repo");
+        await fs.mkdir(repo);
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
+        git("init", "-q");
+        git("config", "user.name", "Test");
+        git("config", "user.email", "test@example.org");
+        await fs.writeFile(path.join(repo, "file.txt"), "base\n");
+        git("add", "file.txt");
+        git("commit", "-qm", "base");
+        const config = vscode.workspace.getConfiguration("stgit");
+        const previousExecutable = config.inspect<string>("stgitExecutable")?.globalValue;
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        const window = vscode.window as { showErrorMessage: (message: string, ...rest: unknown[]) => Thenable<unknown> };
+        const showErrorMessage = window.showErrorMessage;
+        const errors: string[] = [];
+        window.showErrorMessage = async (message) => {
+            errors.push(message);
+            return undefined;
+        };
+        const required = "StGit 2.0 or later is required, but StGit 1.5 is installed";
+        try {
+            await config.update("stgitExecutable", stg, vscode.ConfigurationTarget.Global);
+            await vscode.window.showTextDocument(vscode.Uri.file(path.join(repo, "file.txt")));
+            await vscode.commands.executeCommand("stgit.open");
+            for (let attempt = 0; attempt < 100 && !errors.includes(required); attempt++) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            // Long enough for the reloads after the first
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            assert.deepStrictEqual(
+                errors.filter((error) => error === required),
+                [required],
+                "it says so once",
+            );
+        } finally {
+            window.showErrorMessage = showErrorMessage;
+            await config.update("stgitExecutable", previousExecutable, vscode.ConfigurationTarget.Global);
+            await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+            RepositoryInfo.setSelectedRepo(previousRepo);
+            await fs.rm(dir, { recursive: true, force: true });
+        }
     });
 
     test("Registers StGit webview actions without a virtual document", async () => {
@@ -375,18 +402,6 @@ suite("Extension Test Suite", () => {
             RepositoryInfo.setSelectedRepo(previousRepo);
             await fs.rm(dir, { recursive: true, force: true });
         }
-    });
-
-    test("Keeps the cursor on its file when a redraw changes line counts", () => {
-        const before = "Branch\nIndex\n     Modified  file-a\nWork Tree";
-        const after = "Branch\nIndex\n     Modified  file-b\n" + "     Modified  file-a\nWork Tree";
-        assert.strictEqual(correspondingLine(before, after, 2), 3);
-        assert.strictEqual(correspondingLine(after, before, 3), 2);
-        assert.strictEqual(correspondingLine(before, before, 2), 2);
-        assert.strictEqual(correspondingLine(before, "Branch\nIndex", 2), 1);
-        const repeated = "Branch\nPatch A\n    file-a\n" + "Patch B\n    file-a\nEnd";
-        const expanded = "Branch\nPatch A\n    file-a\n" + "Patch B\n    file-b\n    file-a\nEnd";
-        assert.strictEqual(correspondingLine(repeated, expanded, 4), 5);
     });
 
     test("Finds the next split after hunks are recombined", () => {

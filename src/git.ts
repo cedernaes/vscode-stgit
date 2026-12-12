@@ -2,9 +2,11 @@
 // Copyright (C) 2026, Erasmus Cedernaes
 // SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
 
+import * as os from "os";
 import { log } from "./extension";
 import { RepositoryInfo } from "./repo";
-import { run, runCommand, withTempDir } from "./util";
+import { parseStGitVersion } from "./stgit-version";
+import { run, runCommand } from "./util";
 
 export async function isUnmerged(path: string) {
     const s = await run("git", ["ls-files", "-s", "-z", "--", path]);
@@ -54,43 +56,16 @@ export async function uncommitFiles(files?: string[]) {
         await run("git", ["read-tree", "HEAD^"]);
     }
 
-    if (!(await hasStGit2())) {
-        // Workaround a problem in StGit 1.x where the refresh fails
-        // when a file is deleted in the index but present in the work tree.
-        await withTempDir(async (tempDir) => {
-            const env = {
-                GIT_WORK_TREE: tempDir,
-                GIT_DIR: repo.gitDir,
-            };
-            await runCommand("stg", ["refresh", "-i"], { env });
-        });
-    } else {
-        // StGit 2.0+ does not have the issue above. The code above does
-        // not work with 2.0+ since GIT_WORK_TREE is unsupported.
-        await runCommand("stg", ["refresh", "-i"]);
-    }
+    await runCommand("stg", ["refresh", "-i"]);
     await run("git", ["read-tree", index]);
 }
 
 let stgVersionGetter: Promise<string | null> | null = null;
 
-export async function hasStGit2() {
-    const version = await getStGitVersion();
-    return version && !version?.startsWith("1");
-}
-
 export function getStGitVersion(opts?: { forceRefresh?: boolean }): Promise<string | null> {
     async function getter(): Promise<string> {
-        const result = await run("stg", ["version", "-s"]);
-        for (const s of result.split("\n")) {
-            if (s.startsWith("Stacked Git ")) {
-                return s.split("\n")[0].replace("Stacked Git ", "").trim();
-            }
-            if (s.startsWith("stg ")) {
-                return s.replace("stg ", "").trim();
-            }
-        }
-        return "";
+        // It is read when the extension starts, before a repository is selected, and works in any directory
+        return parseStGitVersion(await run("stg", ["version", "-s"], { cwd: os.homedir() }));
     }
     if (!stgVersionGetter || opts?.forceRefresh) {
         stgVersionGetter = getter();

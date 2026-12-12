@@ -14,7 +14,9 @@ suite("Git diffs", () => {
     test("Displays renames with Git similarity scores", () => {
         const changes = Delta.fromDiff(":100644 100644 abc123 def456 R091\0old.txt\0new.txt\0");
         assert.strictEqual(changes.length, 1);
-        assert.strictEqual(changes[0].docLine.trim(), "Rename 91%       old.txt -> new.txt");
+        assert.strictEqual(changes[0].statusLabel, "Rename 91%");
+        assert.strictEqual(changes[0].path, "old.txt");
+        assert.strictEqual(changes[0].destPath, "new.txt");
     });
 
     test("Lists many worktree changes with one Git diff", async () => {
@@ -350,11 +352,11 @@ suite("Git diffs", () => {
             const workTree = new WorkTree(reader, true);
             await workTree.fetchDetails();
             assert.strictEqual(workTree.deltas.length, 3);
-            assert.ok(workTree.deltas[0].docLine.includes("Deleted"));
-            assert.ok(workTree.deltas[0].docLine.includes("old.txt"));
-            assert.ok(workTree.deltas[1].docLine.includes("new.txt"));
-            assert.ok(workTree.deltas[2].docLine.includes("other.txt"));
-            assert.ok(workTree.deltas.every((delta) => !delta.docLine.includes("Rename")));
+            assert.strictEqual(workTree.deltas[0].statusLabel, "Deleted");
+            assert.strictEqual(workTree.deltas[0].path, "old.txt");
+            assert.strictEqual(workTree.deltas[1].path, "new.txt");
+            assert.strictEqual(workTree.deltas[2].path, "other.txt");
+            assert.ok(workTree.deltas.every((delta) => !delta.statusLabel.includes("Rename")));
             const hiddenWorkTree = new WorkTree(reader, false);
             await hiddenWorkTree.fetchDetails();
             assert.strictEqual(hiddenWorkTree.deltas.length, 1);
@@ -363,7 +365,7 @@ suite("Git diffs", () => {
             git("add", "-A", "--", "old.txt", "new.txt");
             const staged = Delta.fromDiff(git("diff-index", "--find-renames", "-z", "--cached", "HEAD"));
             assert.strictEqual(staged.length, 1);
-            assert.ok(staged[0].docLine.includes("Rename 100%"));
+            assert.strictEqual(staged[0].statusLabel, "Rename 100%");
             assert.strictEqual(staged[0].destPath, "new.txt");
             const provider = Object.create(DiffProvider.prototype) as DiffProvider;
             const stagedDiff = await provider.provideDiff(vscode.Uri.parse("stgit-diff:///diff-index-old.txt" + "#index,file=old.txt,dest=new.txt"));
@@ -373,7 +375,7 @@ suite("Git diffs", () => {
             git("commit", "-qm", "rename");
             const committed = Delta.fromDiff(git("diff-tree", "--find-renames", "-z", "--no-commit-id", "-r", "HEAD"));
             assert.strictEqual(committed.length, 1);
-            assert.ok(committed[0].docLine.includes("Rename 100%"));
+            assert.strictEqual(committed[0].statusLabel, "Rename 100%");
             const sha = git("rev-parse", "HEAD").trim();
             const committedDiff = await provider.provideDiff(vscode.Uri.parse(`stgit-diff:///diff-${sha.slice(0, 5)}-old.txt` + `#sha=${sha},file=old.txt,dest=new.txt`));
             assert.ok(committedDiff.includes("rename from old.txt"));

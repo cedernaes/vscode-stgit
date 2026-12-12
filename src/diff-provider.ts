@@ -15,12 +15,12 @@ export class DiffProvider {
     constructor(context: vscode.ExtensionContext) {
         const diffProvider: vscode.TextDocumentContentProvider = {
             onDidChange: this.changeEmitter.event,
-            provideTextDocumentContent: (uri, token) => {
+            provideTextDocumentContent: (uri) => {
                 return DiffProvider.instance?.provideDiff(uri) ?? "";
             },
         };
         const blobProvider: vscode.TextDocumentContentProvider = {
-            provideTextDocumentContent: (uri, token) => {
+            provideTextDocumentContent: (uri) => {
                 return DiffProvider.instance?.provideTextBlob(uri) ?? "";
             },
         };
@@ -184,11 +184,6 @@ export async function openAndShowDiffDocument(uri: vscode.Uri, opts?: vscode.Tex
 
 export function refreshDiff(uri: vscode.Uri) {
     DiffProvider.instance?.changeEmitter.fire(uri);
-}
-
-export function getDiffContents(uri: vscode.Uri): Promise<string> {
-    const fragment = uri.fragment.replace(/,splits=[0-9;]*/, "");
-    return DiffProvider.instance?.provideDiff(uri.with({ fragment })) ?? Promise.resolve("");
 }
 
 export function registerDiffProvider(context: vscode.ExtensionContext) {

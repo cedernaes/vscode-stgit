@@ -49,12 +49,12 @@ export class RepositoryInfo {
 
     /**
      * Build a parent stack for navigating out of submodules.
-     * Each entry has the parent repo and the relativePath that
-     * was active when that parent was the current repo.
+     * Each entry has the parent repo and the path, within it,
+     * of the next repo down the chain.
      * Returns the stack and the relativePath for the given repo.
      */
     static async buildParentStack(repo: RepositoryInfo): Promise<{
-        stack: { repo: RepositoryInfo; relativePath: string; submodulePath: string }[];
+        stack: { repo: RepositoryInfo; submodulePath: string }[];
         relativePath: string;
     }> {
         // Walk up to collect parent repos (nearest parent first)
@@ -85,15 +85,13 @@ export class RepositoryInfo {
         // Each entry's submodulePath is the path from that repo
         // to the next child repo down the chain
         const chain = [...parents].reverse(); // [root, ..., immediate parent]
-        const stack: { repo: RepositoryInfo; relativePath: string; submodulePath: string }[] = [];
+        const stack: { repo: RepositoryInfo; submodulePath: string }[] = [];
         for (let i = 0; i < chain.length; i++) {
             const child = i + 1 < chain.length ? chain[i + 1] : repo;
             const p = chain[i];
-            const relPath = p.topLevelDir === rootDir ? "" : path.relative(rootDir, p.topLevelDir);
             const subPath = path.relative(p.topLevelDir, child.topLevelDir);
             stack.push({
                 repo: p,
-                relativePath: relPath,
                 submodulePath: subPath,
             });
         }

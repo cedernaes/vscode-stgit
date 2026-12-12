@@ -448,12 +448,11 @@ class DiffMode {
         const uri = editor.document.uri;
         const oldSplits = splitLines(uri);
 
-        const curLine = editor.selection.start.line;
         const line = editor.selection.start.line;
 
         // Ensure that we only try to split an actual hunk
         const hunk = this.findHunk(editor.document, line);
-        if (!hunk || line < hunk.line || line >= line + hunk.numHunkLines) {
+        if (!hunk || line < hunk.line) {
             return;
         }
 
@@ -473,7 +472,7 @@ class DiffMode {
         const newUri = withSplitLines(uri, splits);
         refreshDiff(newUri);
         await openAndShowDiffDocument(newUri, {
-            selection: new vscode.Selection(curLine, 0, curLine, 0),
+            selection: new vscode.Selection(line, 0, line, 0),
         });
     }
 
