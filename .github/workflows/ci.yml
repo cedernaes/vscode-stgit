@@ -27,7 +27,7 @@ jobs:
             - name: Check formatting
               run: npm run format:check
 
-    test:
+    unit-test:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,13 +44,74 @@ jobs:
             - name: Run the unit tests
               run: npm run test:unit
 
-            - name: Install StGit
+    integration-test:
+        name: integration-test (StGit ${{ matrix.stgit.version }})
+        runs-on: ubuntu-latest
+        strategy:
+            # Whether one StGit version works is worth knowing even when another fails
+            fail-fast: false
+            matrix:
+                stgit:
+                    # The oldest StGit the extension supports, which was only released as source
+                    - version: 2.0.0
+                      file: stgit-2.0.0.tar.gz
+                      sha256: b7b6d41aeb3fc509444fcf06aca64ad2d8e538900ad75d826c4a64e660ae8a16
+                    # A recent StGit
+                    - version: 2.7.0
+                      file: stgit_2.7.0-1_amd64.deb
+                      sha256: 6b60ef90629bd2bb3ce23f5728c16267ed720ba824ec0b5a2c6b73423a9b8171
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+            - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - run: npm ci
+
+            - run: npm run compile
+
+            - name: Name the cache of the StGit ${{ matrix.stgit.version }} build
+              # The build links to the system's libraries, so a new Ubuntu release builds it again.
+              id: stgit-cache-key
+              if: ${{ !endsWith(matrix.stgit.file, '.deb') }}
+              env:
+                  VERSION: ${{ matrix.stgit.version }}
+              run: |
+                  os="$(. /etc/os-release && echo "$ID-$VERSION_ID")"
+                  echo "key=stgit-$VERSION-$os-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
+
+            - name: Cache the StGit ${{ matrix.stgit.version }} build
+              # Building StGit takes minutes.
+              id: stgit-cache
+              if: ${{ !endsWith(matrix.stgit.file, '.deb') }}
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/stgit-${{ matrix.stgit.version }}/target/release/stg
+                  key: ${{ steps.stgit-cache-key.outputs.key }}
+
+            - name: Install StGit ${{ matrix.stgit.version }}
               # The integration tests run stg. Distributions ship old releases, so take one from upstream.
+              env:
+                  VERSION: ${{ matrix.stgit.version }}
+                  FILE: ${{ matrix.stgit.file }}
+                  SHA256: ${{ matrix.stgit.sha256 }}
+                  CACHE_HIT: ${{ steps.stgit-cache.outputs.cache-hit }}
               run: |
                   cd "$RUNNER_TEMP"
-                  curl -fsSLO https://github.com/stacked-git/stgit/releases/download/v2.5.0/stgit_2.5.0-1_amd64.deb
-                  echo "cf9db4b68c4b45dbfe01f537f119a9c6fa234719ac337b36cfeed5d5933d33e8  stgit_2.5.0-1_amd64.deb" | sha256sum -c -
-                  sudo apt-get install -y ./stgit_2.5.0-1_amd64.deb
+                  curl -fsSLO "https://github.com/stacked-git/stgit/releases/download/v$VERSION/$FILE"
+                  echo "$SHA256  $FILE" | sha256sum -c -
+                  if [[ $FILE == *.deb ]]; then
+                      sudo apt-get install -y "./$FILE"
+                  else
+                      if [[ $CACHE_HIT != true ]]; then
+                          sudo apt-get install -y libssl-dev pkg-config
+                          tar -xzf "$FILE"
+                          cargo build --release --locked --manifest-path "stgit-$VERSION/Cargo.toml"
+                      fi
+                      sudo install "stgit-$VERSION/target/release/stg" /usr/local/bin/stg
+                  fi
                   stg --version
 
             - name: Run the integration tests

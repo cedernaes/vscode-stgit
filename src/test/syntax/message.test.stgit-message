@@ -1,0 +1,29 @@
+// SYNTAX TEST "text.stgit-message" "StGit commit message template"
+Patch:  fix-the-thing
+// <----- keyword.other.header.stgit-message
+//   ^ punctuation.separator.key-value.stgit-message
+//      ^^^^^^^^^^^^^ string.unquoted.header.stgit-message
+Author: Test <test@example.org>
+// <------ keyword.other.header.stgit-message
+//    ^ punctuation.separator.key-value.stgit-message
+//      ^^^^^^^^^^^^^^^^^^^^^^^ string.unquoted.header.stgit-message
+Date:   2026-12-12 10:00:00 +0100
+// <---- keyword.other.header.stgit-message
+//  ^ punctuation.separator.key-value.stgit-message
+//      ^^^^^^^^^^^^^^^^^^^^^^^^^ string.unquoted.header.stgit-message
+
+Fix the thing
+// <------------- text.stgit-message - keyword.other.header.stgit-message
+// <------------- - comment.line.number-sign.stgit-message
+
+With a body that mentions Patch: and Date: in passing
+//                        ^^^^^^ - keyword.other.header.stgit-message
+//                                   ^^^^^ - keyword.other.header.stgit-message
+    # Indented, so not a comment
+//  ^ - comment.line.number-sign.stgit-message
+
+# Please enter the message for your patch. Lines starting with
+// <- comment.line.number-sign.stgit-message
+//^^^^^^ comment.line.number-sign.stgit-message
+# '#' will be ignored.
+// <- comment.line.number-sign.stgit-message
