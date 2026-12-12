@@ -2,6 +2,7 @@
 // Copyright (C) 2026, Erasmus Cedernaes
 // SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
 
+import { randomUUID } from "crypto";
 import * as vscode from "vscode";
 import { commands, window, workspace } from "vscode";
 import { formatUpstream } from "./branch-label";
@@ -18,7 +19,20 @@ import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
 import * as stg from "./stg-commands";
-import { isStGitSelection, nextMarkablePatchId, StGitChangeTotals, StGitFileMotion, StGitLineCounts, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import {
+    isStGitSelection,
+    nextMarkablePatchId,
+    STGIT_CHANGE_KINDS,
+    StGitChangeKind,
+    StGitChangeTotals,
+    StGitConflictStages,
+    StGitFileMotion,
+    StGitLineCounts,
+    StGitNavigation,
+    StGitViewState,
+    stgitWebviewDevServerHtml,
+    stgitWebviewHtml,
+} from "./stgit-webview";
 import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
 import { run, runAndReportErrors, runCommand } from "./util";
 
@@ -27,29 +41,15 @@ const RENAMEOPTS: readonly string[] = ["--find-renames"];
 interface IndexStageInfo {
     stage: number;
 }
-type DeltaKind = keyof typeof Delta.STATUS_MESSAGE;
-
 export class Delta {
     private indexStageInfo: IndexStageInfo[] = [];
 
-    static readonly STATUS_MESSAGE = {
-        M: "Modified",
-        D: "Deleted",
-        A: "Added",
-        O: "<unknown>",
-        U: "Unresolved",
-        R: "Rename",
-        C: "Copy",
-        T: "FileType",
-        X: "X-Unknown",
-    };
-
     constructor(
-        private readonly srcMode: string,
-        private readonly destMode: string,
+        readonly srcMode: string,
+        readonly destMode: string,
         readonly srcSha: string,
         readonly destSha: string,
-        private readonly status: DeltaKind,
+        private readonly status: StGitChangeKind,
         private readonly score: string,
         readonly path: string,
         readonly destPath: string | undefined,
@@ -68,37 +68,21 @@ export class Delta {
     get isSubmodule() {
         return this.srcMode === "160000" || this.destMode === "160000";
     }
-    private get stageInfoString() {
+    // Where the file is after the change: a renamed or copied file is at its destination
+    get newPath(): string {
+        return this.destPath ?? this.path;
+    }
+    // Which versions of a conflicted file the index has: the common base (stage 1), ours (stage 2) and theirs (stage 3)
+    get stages(): StGitConflictStages | undefined {
         if (!this.indexStageInfo.length) {
-            return "";
+            return undefined;
         }
-        const m = this.indexStageInfo.reduce((s, e) => s | (1 << (e.stage - 1)), 0);
-        if (m === 3) {
-            return "(deleted by them)";
-        }
-        if (m === 5) {
-            return "(deleted by us)";
-        }
-        if (m === 6) {
-            return "(added by both)";
-        }
-        if (m === 7) {
-            return "";
-        }
-        return `(stage ${m})`;
+        const has = (stage: number) => this.indexStageInfo.some((info) => info.stage === stage);
+        return { base: has(1), ours: has(2), theirs: has(3) };
     }
-    private get permissionDelta(): string {
-        const [sMode, dMode] = [this.srcMode, this.destMode];
-        if (this.status !== "U" && sMode !== "100755" && dMode === "100755") {
-            return " +x";
-        } else if (sMode === "100755" && dMode === "100644") {
-            return " -x";
-        }
-        return "";
-    }
-    get statusLabel() {
-        const similarity = this.status === "R" ? ` ${Number(this.score)}%` : "";
-        return `${Delta.STATUS_MESSAGE[this.status]}${similarity}${this.permissionDelta}${this.stageInfoString ? ` ${this.stageInfoString}` : ""}`;
+    // How similar a renamed or copied file is to its source, in percent
+    get similarity(): number | undefined {
+        return this.score ? Number(this.score) : undefined;
     }
     get kind() {
         return this.status;
@@ -135,7 +119,7 @@ export class Delta {
                 s = s.slice(i1 + 1);
             }
             const score = status.slice(1);
-            const kind: DeltaKind = status[0] in Delta.STATUS_MESSAGE ? (status[0] as DeltaKind) : "X";
+            const kind: StGitChangeKind = (STGIT_CHANGE_KINDS as readonly string[]).includes(status[0]) ? (status[0] as StGitChangeKind) : "X";
             entries.push(new Delta(sMode, dMode, srcSha, destSha, kind, score, name, destName));
         }
         return { deltas: entries, numstat: s };
@@ -153,11 +137,15 @@ abstract class Patch {
 
     constructor(
         protected readonly reader: RepoReader,
-        public readonly description: string,
+        // The first line of the commit message; for a commit of the history, the line that the history format gives
+        public readonly title: string,
         public readonly label: string,
         public readonly kind: "+" | "-" | "H" | "I" | "W",
         public readonly empty: boolean,
-        private readonly symbol: "+" | "-" | ">" | " " = " ",
+        // The commit message has more lines than its first
+        public readonly longMessage = false,
+        // The status that `stg series` reports for a patch
+        public readonly seriesStatus?: SeriesEntry["status"],
     ) {}
 
     get rowId(): string {
@@ -175,10 +163,6 @@ abstract class Patch {
 
     get isExpanded(): boolean {
         return this.expanded !== false;
-    }
-
-    get statusSymbol(): string {
-        return this.symbol;
     }
 
     // Takes over the view state of the row this patch replaces, which the user may have changed while this patch was loading
@@ -262,19 +246,17 @@ abstract class Patch {
     }
 }
 
-export function formatCommitDescription(description: string, commitMessage: string): string {
-    const hasBody = commitMessage
+export function hasMoreLines(commitMessage: string): boolean {
+    return commitMessage
         .split(/\r?\n/)
         .slice(1)
         .some((line) => line.trim() !== "");
-    return hasBody ? `${description} […]` : description;
 }
 
 export class StGitPatch extends Patch {
     static fromSeries(entry: SeriesEntry, commitMessage: string, reader: RepoReader): Patch {
         const kind = entry.status === "-" ? "-" : "+";
-        const symbol = entry.status as "+" | "-" | ">";
-        const patch = new this(reader, formatCommitDescription(entry.description, commitMessage), entry.name, kind, entry.empty, symbol);
+        const patch = new this(reader, entry.description, entry.name, kind, entry.empty, hasMoreLines(commitMessage), entry.status);
         patch.sha = entry.sha;
         return patch;
     }
@@ -283,9 +265,9 @@ export class StGitPatch extends Patch {
 export class WorkTree extends Patch {
     constructor(
         reader: RepoReader,
-        private readonly unknownFilesVisible: boolean,
+        readonly unknownFilesVisible: boolean,
     ) {
-        super(reader, `Work Tree${unknownFilesVisible ? " [+untracked]" : ""}`, "", "W", false);
+        super(reader, "", "", "W", false);
         this.expanded = "kept";
     }
     private async fetchUnknownFiles(): Promise<string> {
@@ -314,7 +296,7 @@ export class WorkTree extends Patch {
 
 export class Index extends Patch {
     constructor(reader: RepoReader) {
-        super(reader, "Index", "", "I", false);
+        super(reader, "", "", "I", false);
         this.expanded = "kept";
     }
     protected async doFetchDetails(): Promise<void> {
@@ -368,8 +350,8 @@ async function getHistoryFormat(reader: RepoReader): Promise<string> {
 
 export class History extends Patch {
     protected sha: string;
-    constructor(reader: RepoReader, sha: string, description: string) {
-        super(reader, description, "", "H", false);
+    constructor(reader: RepoReader, sha: string, title: string, longMessage = false) {
+        super(reader, title, "", "H", false, longMessage);
         this.sha = sha;
     }
     static async fromRev(reader: RepoReader, rev: string, limit: number) {
@@ -387,7 +369,7 @@ export class History extends Patch {
             const sha = fields[i].trim();
             const title = fields[i + 1].trim();
             const description = fields[i + 2].trim();
-            history.push(new History(reader, sha, formatCommitDescription(title, description)));
+            history.push(new History(reader, sha, title, hasMoreLines(description)));
         }
         return history;
     }
@@ -585,9 +567,10 @@ class StGitDoc {
             rows: this.patches.map((patch) => ({
                 id: patch.rowId,
                 kind: patch.kind,
-                symbol: patch.statusSymbol,
-                description: patch.description,
-                noMessage: patch.kind !== "I" && patch.kind !== "W" && !patch.description,
+                status: patch.seriesStatus,
+                title: patch.title,
+                longMessage: patch.longMessage,
+                untracked: patch instanceof WorkTree ? patch.unknownFilesVisible : undefined,
                 expanded: patch.isExpanded,
                 marked: patch.marked,
                 empty: patch.empty,
@@ -595,11 +578,12 @@ class StGitDoc {
                 // A collapsed row only shows how many files it has
                 files: (patch.isExpanded ? patch.deltas : []).map((delta) => ({
                     path: delta.path,
-                    name: `${delta.path}${delta.destPath ? ` → ${delta.destPath}` : ""}`,
-                    status: delta.statusLabel,
                     kind: delta.kind,
+                    destination: delta.destPath === undefined ? undefined : { path: delta.destPath, similarity: delta.similarity ?? 0 },
+                    srcMode: delta.srcMode,
+                    destMode: delta.destMode,
+                    stages: delta.stages,
                     highlighted: this.highlightPaths?.has(delta.path) ?? false,
-                    submodule: delta.isSubmodule,
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
@@ -1016,7 +1000,7 @@ class StGitDoc {
             return;
         }
         const labels = patches.map((p) => p.label);
-        const descriptions = patches.map((p, i) => `${i + 1} - ${p.description}`);
+        const descriptions = patches.map((p, i) => `${i + 1} - ${p.title}${p.longMessage ? " […]" : ""}`);
         const desc = await window.showQuickPick(descriptions, {
             placeHolder: "Select commit comment:",
         });
@@ -1496,7 +1480,7 @@ class StGitDoc {
                 await this.runMutation(() => this.navigateToSubmodule(delta.path));
                 return;
             }
-            const uri = this.repo.getPathUri(delta.path);
+            const uri = this.repo.getPathUri(delta.newPath);
             if (!uri) {
                 return;
             }
@@ -1703,10 +1687,10 @@ class StGitMode {
     static instance: StGitMode | null;
 
     stgit: StGitDoc | null = null;
-    private assetRevision = 0;
-    private assetReloadTimer: ReturnType<typeof setTimeout> | undefined;
     // Whether the next "ready" from the webview should pull keyboard focus into it
     private focusWhenReady = true;
+    // The Vite dev server that serves the webview in the Extension Development Host, if any
+    private readonly webviewDevServer: string | undefined;
     private repositoryFollower = new RepositoryFollower({
         lookup: (directory: string) => RepositoryInfo.createForPath(directory),
         current: () => this.stgit?.repo ?? null,
@@ -1717,31 +1701,15 @@ class StGitMode {
     });
 
     constructor(private readonly context: vscode.ExtensionContext) {
+        if (context.extensionMode === vscode.ExtensionMode.Development) {
+            this.webviewDevServer = process.env.STGIT_WEBVIEW_DEV_SERVER || undefined;
+        }
         const cmd = (cmd: string, func: () => void | Promise<unknown>) => {
             return commands.registerCommand(`stgit.${cmd}`, () => {
                 const doc = this.stgit;
                 return doc ? doc.runCommand(cmd, func) : func();
             });
         };
-        if (context.extensionMode === vscode.ExtensionMode.Development) {
-            const assetRoot = vscode.Uri.joinPath(context.extensionUri, "out", "webview");
-            const assetWatcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(assetRoot, "index.{js,css}"));
-            const scheduleReload = () => {
-                if (this.assetReloadTimer) {
-                    clearTimeout(this.assetReloadTimer);
-                }
-                this.assetReloadTimer = setTimeout(() => {
-                    this.assetReloadTimer = undefined;
-                    if (this.stgit) {
-                        this.assetRevision++;
-                        // The webview element survives an HTML update and keeps its own focus
-                        this.focusWhenReady = false;
-                        this.setWebviewHtml(this.stgit.panel);
-                    }
-                }, 150);
-            };
-            context.subscriptions.push(assetWatcher, assetWatcher.onDidChange(scheduleReload), assetWatcher.onDidCreate(scheduleReload));
-        }
         context.subscriptions.push(
             this /* self dispose */,
             registerMessageFileSystem(),
@@ -1806,9 +1774,6 @@ class StGitMode {
         );
     }
     dispose() {
-        if (this.assetReloadTimer) {
-            clearTimeout(this.assetReloadTimer);
-        }
         this.repositoryFollower.cancel();
         this.stgit?.dispose();
         this.stgit = null;
@@ -1899,11 +1864,14 @@ class StGitMode {
         }
     }
     private setWebviewHtml(panel: vscode.WebviewPanel) {
+        if (this.webviewDevServer) {
+            panel.webview.html = stgitWebviewDevServerHtml(this.webviewDevServer, randomUUID());
+            return;
+        }
         const assetRoot = vscode.Uri.joinPath(this.context.extensionUri, "out", "webview");
-        const query = `v=${this.assetRevision}`;
         panel.webview.html = stgitWebviewHtml(panel.webview, {
-            script: vscode.Uri.joinPath(assetRoot, "index.js").with({ query }),
-            style: vscode.Uri.joinPath(assetRoot, "index.css").with({ query }),
+            script: vscode.Uri.joinPath(assetRoot, "index.js"),
+            style: vscode.Uri.joinPath(assetRoot, "index.css"),
         });
     }
     private async handleMessage(panel: vscode.WebviewPanel, raw: unknown, navigation?: StGitNavigation) {
@@ -1928,6 +1896,11 @@ class StGitMode {
                 // In the current column: the panel's viewColumn is out of date once groups before it come or go
                 panel.reveal(undefined, false);
             }
+        } else if (message.type === "reload" && this.webviewDevServer) {
+            // The dev server reloads the webview after changes it cannot apply in place, which VS Code does not
+            // support. A new page takes its place instead, which keeps the focus of the webview.
+            this.focusWhenReady = false;
+            this.setWebviewHtml(panel);
         } else if (message.type === "select") {
             const { selectionVersion } = message;
             if (!isStGitSelection(message) || typeof selectionVersion !== "number" || !Number.isSafeInteger(selectionVersion) || selectionVersion < 0) {

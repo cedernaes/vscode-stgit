@@ -8,7 +8,7 @@ import { findHunkTargetLine, HunkTarget } from "@/diff-mode";
 import { getStGitVersion } from "@/git";
 import { parseSeriesLine, RepoReader } from "@/repo-reader";
 import { RepositoryInfo } from "@/repo";
-import { formatCommitDescription, History, StGitPatch, WorkTree } from "@/stgit";
+import { hasMoreLines, History, StGitPatch, WorkTree } from "@/stgit";
 import { useStGitConfig } from "./stgit-config";
 
 // Builds a patch the way the patch list does, from one line of `stg series`
@@ -19,9 +19,9 @@ function patchFromSeries(line: string, commitMessage: string, reader: RepoReader
 suite("Extension Test Suite", () => {
     useStGitConfig();
 
-    test("Formats multiline commit descriptions", () => {
-        assert.strictEqual(formatCommitDescription("Title", "Title\n\nBody\n"), "Title […]");
-        assert.strictEqual(formatCommitDescription("Title", "Title\n\n   \n"), "Title");
+    test("Tells whether a commit message has more lines than its first", () => {
+        assert.strictEqual(hasMoreLines("Title\n\nBody\n"), true);
+        assert.strictEqual(hasMoreLines("Title\n\n   \n"), false);
     });
 
     test("Keeps patch row identity stable across applied, popped and refreshed series entries", () => {
@@ -249,7 +249,7 @@ suite("Extension Test Suite", () => {
             },
         );
         const workTree = new WorkTree(reader, false);
-        assert.strictEqual(workTree.description, "Work Tree");
+        assert.strictEqual(workTree.unknownFilesVisible, false);
         assert.strictEqual(workTree.isExpanded, true);
         await workTree.toggleExpanded();
         assert.strictEqual(workTree.isExpanded, false);
@@ -267,10 +267,10 @@ suite("Extension Test Suite", () => {
             },
         );
         const workTree = new WorkTree(reader, true);
-        assert.strictEqual(workTree.description, "Work Tree [+untracked]");
+        assert.strictEqual(workTree.unknownFilesVisible, true);
         await workTree.toggleExpanded();
         assert.strictEqual(workTree.isExpanded, false);
-        assert.strictEqual(workTree.description, "Work Tree [+untracked]");
+        assert.strictEqual(workTree.unknownFilesVisible, true);
     });
 
     test("Starts with committed history collapsed and toggles its expansion", async () => {
@@ -282,7 +282,8 @@ suite("Extension Test Suite", () => {
             },
         );
         const [commit] = await History.fromRev(reader, "HEAD", 1);
-        assert.strictEqual(commit.description, "abc12   Committed change");
+        assert.strictEqual(commit.title, "abc12   Committed change");
+        assert.strictEqual(commit.longMessage, false);
         assert.strictEqual(commit.isExpanded, false);
         await commit.toggleExpanded();
         assert.strictEqual(commit.isExpanded, true);

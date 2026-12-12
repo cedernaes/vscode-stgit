@@ -2,26 +2,15 @@ import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
 import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import { fileName, fileStatus, hasNoMessage, isSubmodule, rowDescription } from "./describe";
+import { api } from "./vscode-api";
 
 type Selection = StGitViewState["selected"];
 type ViewFile = StGitViewRow["files"][number];
 type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
-type ExtensionMessage =
-    | { type: "ready" | "cancel" | "submit" | "showMessage" }
-    | ({ type: "select"; selectionVersion: number } & Selection)
-    | { type: "setExpanded"; patchId: string; expanded: boolean }
-    | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
-    | { type: "command"; command: string };
 
 type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation | { type: "fileMotionFinished"; selectionVersion: number };
 
-declare function acquireVsCodeApi(): {
-    postMessage(message: ExtensionMessage): void;
-    getState(): unknown;
-    setState(state: StGitWebviewState): void;
-};
-
-const api = acquireVsCodeApi();
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: string) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
@@ -373,24 +362,26 @@ const ViewHeader = memo(function ViewHeader({
             <header>
                 {submodule && <div className="submodule">Submodule: {submodule}</div>}
                 <div className="heading">
-                    <div className="branch">{branch}</div>
-                    <span className={loading ? "loading active" : "loading"} role="status" aria-live="polite" title={loading ? "Running / refreshing..." : undefined}>
-                        <span className="spinner" aria-hidden="true" />
-                        <span className="visually-hidden">{loading ? "Running / refreshing..." : ""}</span>
-                    </span>
-                    <button className="tool" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
+                    <div className="branch" title={branch}>
+                        {branch}
+                    </div>
+                    <button className="tool optional" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
                         <RotateCcw size={17} />
                     </button>
-                    <button className="tool" title="Refresh patch (r)" aria-label="Refresh patch" onClick={() => command("stgit.refresh")}>
+                    <button className="tool optional" title="Refresh patch (r)" aria-label="Refresh patch" onClick={() => command("stgit.refresh")}>
                         <RefreshCw size={17} />
                     </button>
-                    <button className="tool" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
+                    <button className="tool optional" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
                         <Plus size={17} />
                     </button>
                     <button className="tool" title="StGit commands (h)" aria-label="StGit commands" onClick={() => command("stgit.help")}>
                         <Ellipsis size={17} />
                     </button>
                 </div>
+                <span className={loading ? "loading active" : "loading"} role="status" aria-live="polite">
+                    <span className="progress" aria-hidden="true" />
+                    <span className="visually-hidden">{loading ? "Running / refreshing..." : ""}</span>
+                </span>
             </header>
             {notice && (
                 <div className="notice">
@@ -427,7 +418,9 @@ const tableHeading = (
     <thead>
         <tr>
             <th scope="col" />
-            <th scope="col">Status</th>
+            <th scope="col">
+                <span className="visually-hidden">Status</span>
+            </th>
             <th scope="col">Patch / file</th>
             <th scope="col">Files</th>
         </tr>
@@ -449,13 +442,14 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
     return (
         previous.id === next.id &&
         previous.kind === next.kind &&
-        previous.symbol === next.symbol &&
-        previous.description === next.description &&
+        previous.status === next.status &&
+        previous.title === next.title &&
+        previous.longMessage === next.longMessage &&
+        previous.untracked === next.untracked &&
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&
         previous.empty === next.empty &&
-        previous.highlighted === next.highlighted &&
-        previous.noMessage === next.noMessage
+        previous.highlighted === next.highlighted
     );
 }
 
@@ -516,6 +510,8 @@ const PatchSection = memo(function PatchSection({ patch, selected, choose }: { p
 const PatchRow = memo(
     function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
         const section = patch.kind === "H" ? "history" : patch.kind === "+" ? "applied" : patch.kind === "-" ? "popped" : patch.kind === "I" ? "index" : "work-tree";
+        const description = rowDescription(patch);
+        const noMessage = hasNoMessage(patch);
         return (
             <tr
                 data-row="true"
@@ -524,7 +520,7 @@ const PatchRow = memo(
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
                 tabIndex={isSelected ? 0 : -1}
                 aria-selected={isSelected}
-                title={`${patch.noMessage ? "No commit message" : patch.description}${patch.empty ? " (empty patch)" : ""}`}
+                title={`${noMessage ? "No commit message" : description}${patch.empty ? " (empty patch)" : ""}`}
                 onClick={(event) => choose({ patchId: patch.id }, event.currentTarget)}
                 onDoubleClick={(event) => {
                     choose({ patchId: patch.id }, event.currentTarget);
@@ -552,7 +548,7 @@ const PatchRow = memo(
                     <button
                         className="expand"
                         title={patch.expanded ? "Collapse" : "Expand"}
-                        aria-label={`${patch.expanded ? "Collapse" : "Expand"} ${patch.description || "patch without a commit message"}`}
+                        aria-label={`${patch.expanded ? "Collapse" : "Expand"} ${description || "patch without a commit message"}`}
                         aria-expanded={patch.expanded}
                         onClick={(event) => {
                             event.stopPropagation();
@@ -564,11 +560,11 @@ const PatchRow = memo(
                         {patch.expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                     </button>
                 </td>
-                <td className="symbol">{patch.symbol}</td>
+                <td className="symbol">{patch.status}</td>
                 <td className="name">
                     {patch.empty && <span className="tag empty">empty</span>}
-                    {patch.noMessage && <span className="tag no-message">no message</span>}
-                    {patch.description}
+                    {noMessage && <span className="tag no-message">no message</span>}
+                    {description}
                 </td>
                 <FileCount patchId={patch.id} />
             </tr>
@@ -588,7 +584,7 @@ const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { p
             className={`entry file${file.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
             tabIndex={isSelected ? 0 : -1}
             aria-selected={isSelected}
-            title={`${file.status}: ${file.name}${file.submodule ? " (submodule)" : ""}`}
+            title={`${fileStatus(file)}: ${fileName(file)}${isSubmodule(file) ? " (submodule)" : ""}`}
             onClick={(event) => choose(row, event.currentTarget)}
             onDoubleClick={(event) => {
                 choose(row, event.currentTarget);
@@ -598,10 +594,11 @@ const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { p
             <td />
             <td className="symbol">{file.kind}</td>
             <td className="name">
-                {file.submodule && <span className="tag">submodule</span>}
-                {file.name}
+                {isSubmodule(file) && <span className="tag">submodule</span>}
+                {file.kind === "R" && <span className="tag similarity">{file.destination?.similarity ?? 0}%</span>}
+                {fileName(file)}
             </td>
-            <td>{file.status}</td>
+            <td />
         </tr>
     );
 });

@@ -10,18 +10,47 @@ export interface StGitChangeTotals extends StGitLineCounts {
     files: number;
 }
 
+// The status letters of `git diff --raw`, O for an untracked file and X for any other
+export const STGIT_CHANGE_KINDS = ["M", "D", "A", "O", "U", "R", "C", "T", "X"] as const;
+export type StGitChangeKind = (typeof STGIT_CHANGE_KINDS)[number];
+
+export interface StGitConflictStages {
+    base: boolean;
+    ours: boolean;
+    theirs: boolean;
+}
+
+// A changed file as Git reports it; the webview decides how to show it
+export interface StGitViewFile {
+    path: string;
+    kind: StGitChangeKind;
+    // Where a renamed or copied file is now, and how similar it is to its source, in percent
+    destination?: { path: string; similarity: number };
+    srcMode: string;
+    destMode: string;
+    // Which versions of a conflicted file the index has: the common base (stage 1), ours (stage 2) and theirs (stage 3)
+    stages?: StGitConflictStages;
+    highlighted: boolean;
+}
+
+// A patch, a commit of the history, the Index or the Work Tree, as StGit and Git report it; the webview decides how to show it
 export interface StGitViewRow {
     id: string;
-    kind: string;
-    symbol: string;
-    description: string;
+    // + or - for an applied or unapplied patch, H for a commit of the history, I for the Index and W for the Work Tree
+    kind: "+" | "-" | "H" | "I" | "W";
+    // The status that `stg series` reports for a patch: + applied, > the topmost applied, - unapplied, ! hidden
+    status?: "+" | ">" | "-" | "!";
+    // The first line of the commit message; for a commit of the history, the line that the history format gives
+    title: string;
+    // The commit message has more lines than its first
+    longMessage?: boolean;
+    // The Work Tree also lists untracked files
+    untracked?: boolean;
     expanded: boolean;
     marked: boolean;
     empty: boolean;
     highlighted: boolean;
-    files: { path: string; name: string; status: string; kind: string; highlighted: boolean; submodule?: boolean }[];
-    // The commit message, and so the description, is empty
-    noMessage?: boolean;
+    files: StGitViewFile[];
 }
 
 export interface StGitViewState {
@@ -126,6 +155,17 @@ function reuseUnchanged<T extends object>(previous: T | undefined, incoming: T):
         : incoming;
 }
 
+// A new snapshot has new objects in the fields of a file, which are the same as before if their own fields are
+function reconcileFile(previous: StGitViewFile | undefined, file: StGitViewFile): StGitViewFile {
+    if (!previous) {
+        return file;
+    }
+    const destination = file.destination && reuseUnchanged(previous.destination, file.destination);
+    const stages = file.stages && reuseUnchanged(previous.stages, file.stages);
+    const unchanged = reuseUnchanged(previous, { ...file, ...(destination && { destination }), ...(stages && { stages }) }) === previous;
+    return unchanged ? previous : file;
+}
+
 function reconcileItems<T extends object>(previous: T[], incoming: T[], key: (item: T) => string, reconcile: (previous: T | undefined, incoming: T) => T = reuseUnchanged): T[] {
     const byKey = new Map(previous.map((item) => [key(item), item]));
     const items = incoming.map((item) => reconcile(byKey.get(key(item)), item));
@@ -144,7 +184,7 @@ export function reconcileStGitViewState(previous: StGitViewState | null, incomin
             if (!oldRow) {
                 return row;
             }
-            const files = reconcileItems(oldRow.files, row.files, (file) => file.path);
+            const files = reconcileItems(oldRow.files, row.files, (file) => file.path, reconcileFile);
             return reuseUnchanged(oldRow, { ...row, files });
         },
     );
@@ -168,6 +208,26 @@ export function stgitWebviewHtml(webview: vscode.Webview, assets: { script: vsco
     <title>StGit</title>
     <link rel="stylesheet" href="${style}">
     <script defer src="${script}"></script>
+</head>
+<body>
+    <div id="root"></div>
+</body>
+</html>`;
+}
+
+// The page in the Extension Development Host, which loads the webview from the Vite dev server so that changes
+// apply in place. Vite adds the styles in <style> elements, with the nonce of the csp-nonce element.
+export function stgitWebviewDevServerHtml(server: string, nonce: string): string {
+    const { origin, host } = new URL(server);
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src ${origin}; connect-src ${origin} ws://${host};">
+    <meta property="csp-nonce" nonce="${nonce}">
+    <title>StGit</title>
+    <script type="module" src="${origin}/src/webview/dev.ts"></script>
 </head>
 <body>
     <div id="root"></div>

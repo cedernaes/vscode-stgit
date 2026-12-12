@@ -6,8 +6,8 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
 import * as ts from "typescript";
-import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "@/stgit-webview";
-import type { StGitNavigation, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewDevServerHtml, stgitWebviewHtml } from "@/stgit-webview";
+import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewState, StGitWebviewState } from "@/stgit-webview";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -40,13 +40,13 @@ suite("StGit view snapshots", () => {
             rows: ["patch-a", "patch-b"].map((name) => ({
                 id: `+:${name}`,
                 kind: "+",
-                symbol: "+",
-                description: name,
+                status: "+",
+                title: name,
                 expanded: true,
                 marked: false,
                 empty: false,
                 highlighted: false,
-                files: ["first", "second"].map((file) => ({ path: `${name}/${file}.ts`, name: file, status: "Modified", kind: "M", highlighted: false })),
+                files: ["first", "second"].map((file) => ({ path: `${name}/${file}.ts`, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false })),
             })),
         };
     }
@@ -83,6 +83,25 @@ suite("StGit view snapshots", () => {
         assert.strictEqual(reconcileStGitViewState(previous, snapshot()), previous);
     });
 
+    test("reuses a renamed or conflicted file whose destination and stages are unchanged", () => {
+        const withMergeFiles = () => {
+            const state = snapshot();
+            state.rows[0].files = [
+                { path: "old.ts", kind: "R", destination: { path: "new.ts", similarity: 91 }, srcMode: "100644", destMode: "100644", highlighted: false },
+                { path: "both.ts", kind: "U", srcMode: "100644", destMode: "100644", stages: { base: false, ours: true, theirs: true }, highlighted: false },
+            ];
+            return state;
+        };
+        const previous = withMergeFiles();
+        assert.strictEqual(reconcileStGitViewState(previous, withMergeFiles()), previous);
+
+        const incoming = withMergeFiles();
+        incoming.rows[0].files[0].destination!.similarity = 100;
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.rows[0].files[0], incoming.rows[0].files[0]);
+        assert.strictEqual(next.rows[0].files[1], previous.rows[0].files[1]);
+    });
+
     test("reuses equal Review totals and keeps the rows when the totals change", () => {
         const reviewing = (addedLines: number): StGitViewState => ({
             ...snapshot(),
@@ -111,7 +130,7 @@ suite("StGit view snapshots", () => {
     test("a file update replaces only its file and ancestor references without mutating either snapshot", () => {
         const previous = snapshot();
         const incoming = snapshot();
-        incoming.rows[0].files[0].status = "Added";
+        incoming.rows[0].files[0].kind = "A";
         const next = reconcileStGitViewState(previous, incoming);
         assert.notStrictEqual(next.rows, previous.rows);
         assert.notStrictEqual(next.rows[0], previous.rows[0]);
@@ -263,6 +282,15 @@ suite("StGit webview", () => {
         assert.doesNotMatch(html, /<script>.*<\/script>/s);
     });
 
+    test("loads the webview from the dev server under a CSP that allows only the server and the nonce of its styles", () => {
+        const html = stgitWebviewDevServerHtml("http://localhost:5180", "abc123");
+        const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)?.[1];
+        assert.strictEqual(csp, "default-src 'none'; style-src 'nonce-abc123'; script-src http://localhost:5180; connect-src http://localhost:5180 ws://localhost:5180;");
+        assert.match(html, /<meta property="csp-nonce" nonce="abc123">/);
+        assert.match(html, /<script type="module" src="http:\/\/localhost:5180\/src\/webview\/dev\.ts"><\/script>/);
+        assert.doesNotMatch(html, /<script[^>]*>[^<]/);
+    });
+
     test("renders state safely and sends selection, commands and commit message actions", async () => {
         const dom = new JSDOM('<!DOCTYPE html><html><body><div id="root"></div></body></html>', {
             url: "https://stgit.test/",
@@ -311,35 +339,33 @@ suite("StGit webview", () => {
                     {
                         id: "+:patch",
                         kind: "+",
-                        symbol: "+",
-                        description: "<img src=x onerror=alert(1)>",
+                        status: "+",
+                        title: "<img src=x onerror=alert(1)>",
                         expanded: true,
                         marked: false,
                         empty: false,
                         highlighted: false,
-                        files: [{ path: "file-a", name: "file-a", status: "Modified", kind: "M", highlighted: false }],
+                        files: [{ path: "file-a", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                     },
                     {
                         id: "I:",
                         kind: "I",
-                        symbol: "Index",
-                        description: "Index",
+                        title: "",
                         expanded: true,
                         marked: false,
                         empty: false,
                         highlighted: false,
-                        files: [{ path: "old-name", name: "old-name -> new-name", status: "Rename 100%", kind: "R", highlighted: false }],
+                        files: [{ path: "old-name", kind: "R", destination: { path: "new-name", similarity: 100 }, srcMode: "100644", destMode: "100644", highlighted: false }],
                     },
                     {
                         id: "W:",
                         kind: "W",
-                        symbol: "Work Tree",
-                        description: "Work Tree",
+                        title: "",
                         expanded: true,
                         marked: false,
                         empty: false,
                         highlighted: false,
-                        files: [{ path: "local-file", name: "local-file", status: "Modified", kind: "M", highlighted: false }],
+                        files: [{ path: "local-file", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                     },
                 ],
             };
@@ -349,10 +375,10 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(restoredScroll, [60]);
             assert.strictEqual(dom.window.document.querySelector("img"), null);
             assert.match(dom.window.document.querySelector(".name")!.textContent!, /<img src=x/);
-            const status = () => dom.window.document.querySelector<HTMLElement>('.heading [role="status"]')!;
-            const spinnerVisibility = () => dom.window.getComputedStyle(status().querySelector(".spinner")!).visibility;
+            const status = () => dom.window.document.querySelector<HTMLElement>('header [role="status"]')!;
+            const progressVisibility = () => dom.window.getComputedStyle(status().querySelector(".progress")!).visibility;
             assert.strictEqual(status().textContent, "Running / refreshing...");
-            assert.strictEqual(spinnerVisibility(), "visible");
+            assert.strictEqual(progressVisibility(), "visible");
             // When VS Code focuses the newly opened webview, the selected row takes keyboard focus.
             assert.strictEqual(dom.window.document.activeElement, dom.window.document.body);
             focused = true;
@@ -399,7 +425,7 @@ suite("StGit webview", () => {
             await until(() => !!dom.window.document.querySelector(".composer"));
             // The status slot stays in place when loading ends, so the layout does not shift.
             assert.strictEqual(status().textContent, "");
-            assert.strictEqual(spinnerVisibility(), "hidden");
+            assert.strictEqual(progressVisibility(), "hidden");
             // The message is written in a text editor of VS Code, so the pane only has the buttons that finish it
             const composer = dom.window.document.querySelector(".composer")!;
             assert.strictEqual(composer.querySelector("textarea, input, [contenteditable]"), null);
@@ -461,13 +487,13 @@ suite("StGit webview", () => {
                 {
                     id: "P:patch-a",
                     kind: "+",
-                    symbol: "+",
-                    description: "Patch A",
+                    status: "+",
+                    title: "Patch A",
                     expanded: true,
                     marked: false,
                     empty: false,
                     highlighted: false,
-                    files: ["file-a.ts", "file-b.ts", "file-c.ts"].map((name) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false })),
+                    files: ["file-a.ts", "file-b.ts", "file-c.ts"].map((name) => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false })),
                 },
             ],
         };
@@ -501,10 +527,10 @@ suite("StGit webview", () => {
 
             state.selected = { patchId: "P:patch-a", path: "file-c.ts" };
             state.selectionVersion = 100;
-            state.rows[0].description = "Updated patch";
-            state.rows[0].files[0].status = "Added";
+            state.rows[0].title = "Updated patch";
+            state.rows[0].files[0].kind = "A";
             render();
-            await until(() => file.textContent?.includes("Added") ?? false);
+            await until(() => file.getAttribute("title")?.startsWith("Added") ?? false);
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
             assert.strictEqual(file.getAttribute("aria-selected"), "true", "even a newer snapshot is data, not navigation");
             assert.strictEqual(dom.window.document.activeElement, file);
@@ -589,7 +615,7 @@ suite("StGit webview", () => {
             }),
         });
         dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const state: StGitViewState = {
             branch: "feature/selection-ownership",
             submodule: "",
@@ -604,8 +630,8 @@ suite("StGit webview", () => {
             rows: ["patch-a", "patch-b", "patch-c"].map((name, index) => ({
                 id: `P:${name}`,
                 kind: "+",
-                symbol: "+",
-                description: name,
+                status: "+",
+                title: name,
                 expanded: true,
                 marked: false,
                 empty: false,
@@ -772,13 +798,13 @@ suite("StGit webview", () => {
                 rows: ["patch-a", "patch-b"].map((name) => ({
                     id: `+:${name}`,
                     kind: "+",
-                    symbol: "+",
-                    description: name,
+                    status: "+",
+                    title: name,
                     expanded: true,
                     marked: false,
                     empty: false,
                     highlighted: false,
-                    files: [{ path: `${name}.ts`, name: `${name}.ts`, status: "Modified", kind: "M", highlighted: false }],
+                    files: [{ path: `${name}.ts`, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                 })),
             };
             const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
@@ -810,9 +836,9 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.unmarkPatch" });
 
             renderedRows.length = 0;
-            state.rows[0].files[0].status = "Added";
+            state.rows[0].files[0].kind = "A";
             render();
-            await until(() => dom.window.document.querySelector('tr[data-path="patch-a.ts"]')?.textContent?.endsWith("Added") ?? false);
+            await until(() => dom.window.document.querySelector<HTMLElement>('tr[data-path="patch-a.ts"]')?.title.startsWith("Added") ?? false);
             assert.deepStrictEqual(renderedRows, ["+:patch-a:patch-a.ts"]);
 
             renderedRows.length = 0;
@@ -858,7 +884,7 @@ suite("StGit webview", () => {
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="patch-b.ts"]'), unrelated);
             assert.strictEqual(dom.window.document.querySelector(".composer"), composer);
 
-            const stablePatch = { ...state.rows[0], id: "P:stable-patch", description: "Stable patch" };
+            const stablePatch = { ...state.rows[0], id: "P:stable-patch", title: "Stable patch" };
             state.rows.unshift(stablePatch);
             render();
             await until(() => !!dom.window.document.querySelector('tr[data-patch-id="P:stable-patch"].file'));
@@ -867,10 +893,10 @@ suite("StGit webview", () => {
             for (const [kind, section] of [
                 ["-", "popped"],
                 ["+", "applied"],
-            ]) {
+            ] as const) {
                 renderedRows.length = 0;
                 stablePatch.kind = kind;
-                stablePatch.symbol = kind;
+                stablePatch.status = kind;
                 const others = state.rows.filter((row) => row.id !== stablePatch.id);
                 state.rows = kind === "-" ? [...others, stablePatch] : [stablePatch, ...others];
                 render();
@@ -987,7 +1013,7 @@ suite("StGit webview", () => {
 
     test("shows line counts only in the review overview and preserves the totals while navigating files", async () => {
         const webview = await openWebview(undefined);
-        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const row = { kind: "+" as const, status: "+" as const, expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const host: StGitViewState = {
             branch: "feature/review",
             submodule: "",
@@ -1003,14 +1029,14 @@ suite("StGit webview", () => {
                 {
                     ...row,
                     id: "P:first",
-                    description: "First",
+                    title: "First",
                     files: [
-                        { path: "file.txt", name: "file.txt", status: "Modified", kind: "M", highlighted: false },
-                        { path: "other.txt", name: "other.txt", status: "Added", kind: "A", highlighted: false },
+                        { path: "file.txt", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false },
+                        { path: "other.txt", kind: "A", srcMode: "100644", destMode: "100644", highlighted: false },
                     ],
                 },
-                { ...row, id: "I:", kind: "I", description: "Index" },
-                { ...row, id: "W:", kind: "W", description: "Work Tree" },
+                { ...row, id: "I:", kind: "I", title: "" },
+                { ...row, id: "W:", kind: "W", title: "" },
             ],
         };
         const footer = () => webview.document.querySelector(".review-details");
@@ -1045,11 +1071,11 @@ suite("StGit webview", () => {
             await until(() => first?.lastElementChild?.textContent === "2");
             pressKey(webview.dom, "ArrowRight");
             await until(() => webview.selectedRow()?.dataset.path === "file.txt");
-            assert.strictEqual(webview.selectedRow()?.lastElementChild?.textContent, "Modified");
+            assert.strictEqual(webview.selectedRow()?.querySelector(".symbol")?.textContent, "M");
 
             pressKey(webview.dom, "ArrowDown");
             await until(() => webview.selectedRow()?.dataset.path === "other.txt");
-            assert.strictEqual(webview.selectedRow()?.lastElementChild?.textContent, "Added");
+            assert.strictEqual(webview.selectedRow()?.querySelector(".symbol")?.textContent, "A");
             assert.strictEqual(footer()?.querySelector("pre")?.textContent, details);
             assert.strictEqual(footer()?.querySelector(".review-totals"), totals, "file navigation keeps the owning patch's totals");
             assert.deepStrictEqual(counts(totals), ["+10", "-4"]);
@@ -1088,8 +1114,8 @@ suite("StGit webview", () => {
             cursor: { selected: { patchId: "P:patch-b", path: "patch-b/second.ts" }, selectionVersion: 1 },
             scrollY: 140,
         };
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
-        const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
+        const row = { kind: "+" as const, status: "+" as const, expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const host: StGitViewState = {
             branch: "feature/recreation",
             submodule: "",
@@ -1102,9 +1128,9 @@ suite("StGit webview", () => {
             review: null,
             fileCounts: { "P:patch-a": 4, "P:patch-b": 2 },
             rows: [
-                { ...row, id: "P:patch-a", description: "Patch A", expanded: false, marked: true },
-                { ...row, id: "P:patch-b", description: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
-                { ...row, id: "I:", kind: "I", symbol: "Index", description: "Index" },
+                { ...row, id: "P:patch-a", title: "Patch A", expanded: false, marked: true },
+                { ...row, id: "P:patch-b", title: "Patch B", files: ["patch-b/first.ts", "patch-b/second.ts"].map(file) },
+                { ...row, id: "I:", kind: "I", title: "" },
             ],
         };
         const webviews: Awaited<ReturnType<typeof openWebview>>[] = [];
@@ -1155,7 +1181,7 @@ suite("StGit webview", () => {
 
     test("marks patches without a commit message or without changes", async () => {
         const webview = await openWebview(undefined);
-        const row = { kind: "+", symbol: "+", expanded: false, marked: false, empty: false, highlighted: false, noMessage: false, files: [] };
+        const row = { kind: "+" as const, status: "+" as const, expanded: false, marked: false, empty: false, highlighted: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/messages",
             submodule: "",
@@ -1168,11 +1194,11 @@ suite("StGit webview", () => {
             review: null,
             fileCounts: {},
             rows: [
-                { ...row, id: "H:0123abc", kind: "H", symbol: "○", description: "", noMessage: true },
-                { ...row, id: "P:fix-typo", description: "", noMessage: true },
-                { ...row, id: "P:placeholder", description: "Not written yet", empty: true },
-                { ...row, id: "P:blank", description: "", noMessage: true, empty: true },
-                { ...row, id: "P:described", description: "Described patch" },
+                { ...row, id: "H:0123abc", kind: "H", title: "" },
+                { ...row, id: "P:fix-typo", title: "" },
+                { ...row, id: "P:placeholder", title: "Not written yet", empty: true },
+                { ...row, id: "P:blank", title: "", empty: true },
+                { ...row, id: "P:described", title: "Described patch" },
             ],
         };
         const entry = (id: string) => webview.document.querySelector<HTMLTableRowElement>(`tr[data-patch-id="${id}"]`)!;
@@ -1195,10 +1221,376 @@ suite("StGit webview", () => {
             assert.strictEqual(entry("P:described").title, "Described patch");
 
             // Giving the patch a message and changes redraws its row
-            state.rows[3] = { ...state.rows[3], description: "Fix a typo", noMessage: false, empty: false };
+            state.rows[3] = { ...state.rows[3], title: "Fix a typo", empty: false };
             webview.render(state);
             await until(() => text("P:blank") === "Fix a typo");
             assert.deepStrictEqual(tags("P:blank"), []);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("keeps the Status column as narrow as its one-character symbols", async () => {
+        const webview = await openWebview(undefined);
+        const style = webview.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        webview.document.head.append(style);
+        const state: StGitViewState = {
+            branch: "feature/columns",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: { "P:patch": 1 },
+            rows: [
+                {
+                    id: "P:patch",
+                    kind: "+",
+                    status: "+",
+                    title: "Patch",
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    files: [{ path: "file.txt", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
+                },
+            ],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.document.querySelector('tr[data-path="file.txt"]'));
+            assert.deepStrictEqual(
+                [...webview.document.querySelectorAll("tbody .symbol")].map((cell) => cell.textContent),
+                ["+", "M"],
+            );
+            const heading = webview.document.querySelectorAll("th")[1];
+            // jsdom does not lay out the table, so this reads the width that the stylesheet gives the column
+            assert.ok(parseFloat(webview.dom.window.getComputedStyle(heading).width) <= 12, "one character fits in 12 pixels");
+            // The heading does not fit, but screen readers still name the column
+            assert.strictEqual(heading.querySelector(".visually-hidden")?.textContent, "Status");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("shows only the file counts of patches in the Files column", async () => {
+        const webview = await openWebview(undefined);
+        const style = webview.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        webview.document.head.append(style);
+        const state: StGitViewState = {
+            branch: "feature/columns",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: { "P:patch": 1 },
+            rows: [
+                {
+                    id: "P:patch",
+                    kind: "+",
+                    status: "+",
+                    title: "Patch",
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    files: [{ path: "old.txt", kind: "R", destination: { path: "new.txt", similarity: 100 }, srcMode: "100644", destMode: "100644", highlighted: false }],
+                },
+            ],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.document.querySelector('tr[data-path="old.txt"]'));
+            const patch = webview.document.querySelector<HTMLTableRowElement>('tr[data-patch-id="P:patch"]:not(.file)')!;
+            const file = webview.document.querySelector<HTMLTableRowElement>('tr[data-path="old.txt"]')!;
+            assert.strictEqual(patch.lastElementChild?.textContent, "1");
+            // The letter in the Status column shows the kind of change, and the tooltip spells it out
+            assert.strictEqual(file.lastElementChild?.textContent, "");
+            assert.strictEqual(file.querySelector(".symbol")?.textContent, "R");
+            assert.strictEqual(file.title, "Rename 100%: old.txt → new.txt");
+            const heading = webview.document.querySelectorAll("th")[3];
+            // jsdom does not lay out the table, so this reads the width that the stylesheet gives the column
+            assert.ok(parseFloat(webview.dom.window.getComputedStyle(heading).width) <= 40, "its heading and the counts fit in 40 pixels");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("keeps a long branch name on one line and shows all of it in its tooltip", async () => {
+        const webview = await openWebview(undefined);
+        const style = webview.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        webview.document.head.append(style);
+        const branch = "emaus/660-unable-to-change-product-is-visible <-> upstream/*";
+        const state: StGitViewState = {
+            branch,
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [],
+        };
+        try {
+            webview.render(state);
+            await until(() => webview.document.querySelector(".branch")?.textContent === branch);
+            const name = webview.document.querySelector<HTMLElement>(".branch")!;
+            const { whiteSpace, overflow, textOverflow } = webview.dom.window.getComputedStyle(name);
+            assert.deepStrictEqual({ whiteSpace, overflow, textOverflow }, { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+            assert.strictEqual(name.title, branch);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("shows loading as a line along the bottom of the header, without room of its own", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document } = webview;
+        const style = document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        document.head.append(style);
+        const state: StGitViewState = {
+            branch: "feature/loading",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "" },
+            selectionVersion: 0,
+            loading: true,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!document.querySelector(".loading.active"));
+            const line = document.querySelector<HTMLElement>(".loading")!;
+            assert.strictEqual(line.closest(".heading"), null, "the branch name and the buttons keep all of their row");
+            assert.strictEqual(line.parentElement, document.querySelector("header"));
+            assert.strictEqual(dom.window.getComputedStyle(line.parentElement!).position, "relative");
+            const { position, bottom, height } = dom.window.getComputedStyle(line);
+            assert.deepStrictEqual({ position, bottom, height }, { position: "absolute", bottom: "-1px", height: "2px" });
+            const progress = line.querySelector<HTMLElement>(".progress")!;
+            assert.strictEqual(dom.window.getComputedStyle(progress).width, "30%");
+            // With reduced motion, a line across the whole header stands still
+            document.body.classList.add("vscode-reduce-motion");
+            assert.strictEqual(dom.window.getComputedStyle(progress).width, "100%");
+            assert.strictEqual(dom.window.getComputedStyle(progress).animationName, "none");
+
+            webview.render({ ...state, loading: false });
+            await until(() => !document.querySelector(".loading.active"));
+            assert.strictEqual(dom.window.getComputedStyle(progress).visibility, "hidden");
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("leaves the branch name room in a narrow pane by hiding the buttons that have keys", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document } = webview;
+        const style = document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        document.head.append(style);
+        // jsdom does not apply media queries, so this applies those of the form (max-width: ...px) for a pane as wide as given
+        const hiddenButtons = (width: number) => {
+            const rules = [...style.sheet!.cssRules].flatMap((rule) => {
+                const maxWidth = /^\(max-width:\s*(\d+)px\)$/.exec((rule as CSSMediaRule).media?.mediaText ?? "")?.[1];
+                return maxWidth !== undefined && width <= Number(maxWidth) ? [...(rule as CSSMediaRule).cssRules] : [];
+            });
+            return [...document.querySelectorAll("header button")]
+                .filter((button) => rules.some((rule) => (rule as CSSStyleRule).style?.display === "none" && button.matches((rule as CSSStyleRule).selectorText)))
+                .map((button) => button.getAttribute("aria-label"));
+        };
+        try {
+            webview.render({
+                branch: "emaus/660-unable-to-change-product-is-visible <-> upstream/*",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [],
+            });
+            await until(() => document.querySelectorAll("header button").length === 4);
+            assert.deepStrictEqual(hiddenButtons(600), []);
+            assert.deepStrictEqual(hiddenButtons(340), ["Reload status", "Refresh patch", "New patch"]);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("describes each changed file from what Git reports about it", async () => {
+        const webview = await openWebview(undefined);
+        const file = (path: string, kind: StGitChangeKind, fields: Partial<StGitViewFile> = {}): StGitViewFile => ({
+            path,
+            kind,
+            srcMode: "100644",
+            destMode: "100644",
+            highlighted: false,
+            ...fields,
+        });
+        const files = [
+            file("old.txt", "R", { destination: { path: "new.txt", similarity: 91 } }),
+            file("copy.txt", "C", { destination: { path: "copied.txt", similarity: 80 } }),
+            file("run.sh", "M", { destMode: "100755" }),
+            file("data.sh", "M", { srcMode: "100755" }),
+            file("added.sh", "A", { srcMode: "000000", destMode: "100755" }),
+            file("theirs.txt", "U", { srcMode: "000000", destMode: "100755", stages: { base: true, ours: true, theirs: false } }),
+            file("ours.txt", "U", { stages: { base: true, ours: false, theirs: true } }),
+            file("both.txt", "U", { stages: { base: false, ours: true, theirs: true } }),
+            file("all.txt", "U", { stages: { base: true, ours: true, theirs: true } }),
+            file("base.txt", "U", { stages: { base: true, ours: false, theirs: false } }),
+            file("vendor/lib", "M", { srcMode: "160000", destMode: "160000" }),
+            file("notes.txt", "O", { srcMode: "000000", destMode: "000000" }),
+            file("odd.txt", "X"),
+        ];
+        try {
+            webview.render({
+                branch: "feature/files",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "I:" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [{ id: "I:", kind: "I", title: "", expanded: true, marked: false, empty: false, highlighted: false, files }],
+            });
+            await until(() => webview.document.querySelectorAll("tr.file").length === files.length);
+            const rows = [...webview.document.querySelectorAll<HTMLTableRowElement>("tr.file")];
+            assert.deepStrictEqual(
+                rows.map((row) => row.title),
+                [
+                    "Rename 91%: old.txt → new.txt",
+                    "Copy: copy.txt → copied.txt",
+                    "Modified +x: run.sh",
+                    "Modified -x: data.sh",
+                    "Added +x: added.sh",
+                    "Unresolved (deleted by them): theirs.txt",
+                    "Unresolved (deleted by us): ours.txt",
+                    "Unresolved (added by both): both.txt",
+                    "Unresolved: all.txt",
+                    "Unresolved (stage 1): base.txt",
+                    "Modified: vendor/lib (submodule)",
+                    "<unknown>: notes.txt",
+                    "X-Unknown: odd.txt",
+                ],
+            );
+            assert.strictEqual(rows[0].querySelector(".name")?.textContent, "91%old.txt → new.txt");
+            assert.strictEqual(rows[10].querySelector(".name")?.textContent, "submodulevendor/lib");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("shows how similar a renamed file is to its old version before its name", async () => {
+        const webview = await openWebview(undefined);
+        const file = (path: string, kind: StGitChangeKind, fields: Partial<StGitViewFile> = {}): StGitViewFile => ({
+            path,
+            kind,
+            srcMode: "100644",
+            destMode: "100644",
+            highlighted: false,
+            ...fields,
+        });
+        const files = [
+            file("src/a/very/long/path/to/the/old/name.ts", "R", { destination: { path: "src/a/very/long/path/to/the/new/name.ts", similarity: 91 } }),
+            file("copy.txt", "C", { destination: { path: "copied.txt", similarity: 80 } }),
+            file("file.txt", "M"),
+        ];
+        try {
+            webview.render({
+                branch: "feature/renames",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "I:" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [{ id: "I:", kind: "I", title: "", expanded: true, marked: false, empty: false, highlighted: false, files }],
+            });
+            await until(() => webview.document.querySelectorAll("tr.file").length === files.length);
+            const tags = [...webview.document.querySelectorAll("tr.file .name")].map((name) => [...name.querySelectorAll(".tag")].map((tag) => tag.textContent));
+            assert.deepStrictEqual(tags, [["91%"], [], []]);
+            // Before the name, so that a long path never cuts it off
+            const name = webview.document.querySelector("tr.file .name")!;
+            assert.strictEqual(name.firstElementChild?.className, "tag similarity");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("describes each row from what StGit and Git report about it", async () => {
+        const webview = await openWebview(undefined);
+        const row = { expanded: false, marked: false, empty: false, highlighted: false, files: [] };
+        const rows: StGitViewState["rows"] = [
+            { ...row, id: "H:0123abc", kind: "H", title: "0123abc Release 1.0", longMessage: true },
+            { ...row, id: "P:applied", kind: "+", status: "+", title: "Applied patch" },
+            { ...row, id: "P:top", kind: "+", status: ">", title: "Top patch", longMessage: true },
+            { ...row, id: "P:hidden", kind: "+", status: "!", title: "Hidden patch" },
+            { ...row, id: "P:blank", kind: "+", status: "+", title: "" },
+            { ...row, id: "I:", kind: "I", title: "" },
+            { ...row, id: "W:", kind: "W", title: "", untracked: true },
+            { ...row, id: "P:popped", kind: "-", status: "-", title: "Popped patch" },
+        ];
+        const state: StGitViewState = {
+            branch: "feature/rows",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "I:" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows,
+        };
+        try {
+            webview.render(state);
+            await until(() => webview.document.querySelectorAll("tr.entry").length === rows.length);
+            const shown = [...webview.document.querySelectorAll<HTMLTableRowElement>("tr.entry")].map((entry) => [
+                entry.querySelector(".symbol")!.textContent,
+                entry.querySelector(".name")!.textContent,
+                entry.title,
+            ]);
+            assert.deepStrictEqual(shown, [
+                ["", "0123abc Release 1.0 […]", "0123abc Release 1.0 […]"],
+                ["+", "Applied patch", "Applied patch"],
+                [">", "Top patch […]", "Top patch […]"],
+                ["!", "Hidden patch", "Hidden patch"],
+                ["+", "no message", "No commit message"],
+                ["", "Index", "Index"],
+                ["", "Work Tree [+untracked]", "Work Tree [+untracked]"],
+                ["-", "Popped patch", "Popped patch"],
+            ]);
+
+            // The Work Tree says whether it lists untracked files
+            webview.render({ ...state, rows: rows.map((entry) => (entry.kind === "W" ? { ...entry, untracked: false } : entry)) });
+            await until(() => webview.document.querySelector('tr[data-patch-id="W:"] .name')?.textContent === "Work Tree");
         } finally {
             webview.dom.window.close();
         }
@@ -1221,8 +1613,8 @@ suite("StGit webview", () => {
             [...document.querySelectorAll<HTMLTableRowElement>("tbody tr")]
                 .filter((row) => dom.window.getComputedStyle(row).backgroundColor === selectionBackground)
                 .map((row) => row.dataset.path ?? row.dataset.patchId);
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
-        const row = { symbol: "", description: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
+        const row = { title: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/motions",
             submodule: "",
@@ -1331,7 +1723,7 @@ suite("StGit webview", () => {
     test("Right expands and enters a collapsed patch without overriding newer cursor movement", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
-        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const row = { title: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/enter-patch",
             submodule: "",
@@ -1348,7 +1740,7 @@ suite("StGit webview", () => {
                 { ...row, id: "I:", kind: "I" },
             ],
         };
-        const files = ["first.ts", "second.ts"].map((path) => ({ path, name: path, status: "Modified", kind: "M", highlighted: false }));
+        const files = ["first.ts", "second.ts"].map((path): StGitViewFile => ({ path, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }));
         const revealed: HTMLElement[] = [];
         dom.window.HTMLElement.prototype.scrollIntoView = function () {
             revealed.push(this);
@@ -1397,8 +1789,8 @@ suite("StGit webview", () => {
     test("Up and Down continue into adjacent sections, including through empty lists", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
-        const file = (path: string) => ({ path, name: path, status: "Modified", kind: "M", highlighted: false });
-        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const file = (path: string): StGitViewFile => ({ path, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
+        const row = { title: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/file-traversal",
             submodule: "",
@@ -1497,8 +1889,8 @@ suite("StGit webview", () => {
             assert.strictEqual(document.activeElement, webview.selectedRow());
             assert.strictEqual(view.scrollY, scrollY);
         };
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
-        const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false };
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
+        const row = { title: "", marked: false, empty: false, highlighted: false };
         try {
             webview.render({
                 branch: "feature/paging",
@@ -1516,8 +1908,7 @@ suite("StGit webview", () => {
                         ...row,
                         id: "W:",
                         kind: "W",
-                        symbol: "Work Tree",
-                        description: "Work Tree",
+                        title: "",
                         expanded: true,
                         files: Array.from({ length: 12 }, (_, index) => file(`file-${index + 1}`)),
                     },
