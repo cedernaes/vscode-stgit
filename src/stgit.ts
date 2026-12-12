@@ -595,7 +595,7 @@ class StGitDoc {
             rows: this.patches.map((patch) => ({
                 id: patch.rowId,
                 kind: patch.kind,
-                symbol: patch.statusSymbol || (patch.kind === "I" ? "◫" : patch.kind === "W" ? "◇" : "○"),
+                symbol: patch.statusSymbol,
                 description: patch.description,
                 noMessage: patch.kind !== "I" && patch.kind !== "W" && !patch.description,
                 expanded: patch.isExpanded,
