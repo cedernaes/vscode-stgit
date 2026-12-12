@@ -5,6 +5,7 @@
 import * as os from "os";
 import { log } from "./extension";
 import { RepositoryInfo } from "./repo";
+import * as stg from "./stg-commands";
 import { parseStGitVersion } from "./stgit-version";
 import { run, runCommand } from "./util";
 
@@ -56,7 +57,7 @@ export async function uncommitFiles(files?: string[]) {
         await run("git", ["read-tree", "HEAD^"]);
     }
 
-    await runCommand("stg", ["refresh", "-i"]);
+    await runCommand("stg", stg.refresh({ index: true }));
     await run("git", ["read-tree", index]);
 }
 
@@ -65,7 +66,7 @@ let stgVersionGetter: Promise<string | null> | null = null;
 export function getStGitVersion(opts?: { forceRefresh?: boolean }): Promise<string | null> {
     async function getter(): Promise<string> {
         // It is read when the extension starts, before a repository is selected, and works in any directory
-        return parseStGitVersion(await run("stg", ["version", "-s"], { cwd: os.homedir() }));
+        return parseStGitVersion(await run("stg", stg.version(), { cwd: os.homedir() }));
     }
     if (!stgVersionGetter || opts?.forceRefresh) {
         stgVersionGetter = getter();
