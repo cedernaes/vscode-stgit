@@ -1714,8 +1714,6 @@ class StGitMode {
     static instance: StGitMode | null;
 
     stgit: StGitDoc | null = null;
-    private assetRevision = 0;
-    private assetReloadTimer: ReturnType<typeof setTimeout> | undefined;
     // Whether the next "ready" from the webview should pull keyboard focus into it
     private focusWhenReady = true;
     // The Vite dev server that serves the webview in the Extension Development Host, if any
@@ -1739,25 +1737,6 @@ class StGitMode {
                 return doc ? doc.runCommand(cmd, func) : func();
             });
         };
-        if (context.extensionMode === vscode.ExtensionMode.Development) {
-            const assetRoot = vscode.Uri.joinPath(context.extensionUri, "out", "webview");
-            const assetWatcher = workspace.createFileSystemWatcher(new vscode.RelativePattern(assetRoot, "index.{js,css}"));
-            const scheduleReload = () => {
-                if (this.assetReloadTimer) {
-                    clearTimeout(this.assetReloadTimer);
-                }
-                this.assetReloadTimer = setTimeout(() => {
-                    this.assetReloadTimer = undefined;
-                    if (this.stgit) {
-                        this.assetRevision++;
-                        // The webview element survives an HTML update and keeps its own focus
-                        this.focusWhenReady = false;
-                        this.setWebviewHtml(this.stgit.panel);
-                    }
-                }, 150);
-            };
-            context.subscriptions.push(assetWatcher, assetWatcher.onDidChange(scheduleReload), assetWatcher.onDidCreate(scheduleReload));
-        }
         context.subscriptions.push(
             this /* self dispose */,
             registerMessageFileSystem(),
@@ -1822,9 +1801,6 @@ class StGitMode {
         );
     }
     dispose() {
-        if (this.assetReloadTimer) {
-            clearTimeout(this.assetReloadTimer);
-        }
         this.repositoryFollower.cancel();
         this.stgit?.dispose();
         this.stgit = null;
@@ -1920,10 +1896,9 @@ class StGitMode {
             return;
         }
         const assetRoot = vscode.Uri.joinPath(this.context.extensionUri, "out", "webview");
-        const query = `v=${this.assetRevision}`;
         panel.webview.html = stgitWebviewHtml(panel.webview, {
-            script: vscode.Uri.joinPath(assetRoot, "index.js").with({ query }),
-            style: vscode.Uri.joinPath(assetRoot, "index.css").with({ query }),
+            script: vscode.Uri.joinPath(assetRoot, "index.js"),
+            style: vscode.Uri.joinPath(assetRoot, "index.css"),
         });
     }
     private async handleMessage(panel: vscode.WebviewPanel, raw: unknown, navigation?: StGitNavigation) {
