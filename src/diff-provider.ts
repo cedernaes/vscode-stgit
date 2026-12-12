@@ -186,11 +186,6 @@ export function refreshDiff(uri: vscode.Uri) {
     DiffProvider.instance?.changeEmitter.fire(uri);
 }
 
-export function getDiffContents(uri: vscode.Uri): Promise<string> {
-    const fragment = uri.fragment.replace(/,splits=[0-9;]*/, "");
-    return DiffProvider.instance?.provideDiff(uri.with({ fragment })) ?? Promise.resolve("");
-}
-
 export function registerDiffProvider(context: vscode.ExtensionContext) {
     DiffProvider.instance = new DiffProvider(context);
 }
