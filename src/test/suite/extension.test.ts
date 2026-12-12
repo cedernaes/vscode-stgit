@@ -214,6 +214,27 @@ suite("Extension Test Suite", () => {
         assert.deepStrictEqual(reads, [sha]);
     });
 
+    test("Reads a patch's commit message without listing its files", async () => {
+        const calls: string[][] = [];
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async (_command, args) => {
+                    calls.push(args);
+                    return "Subject\n\nBody";
+                },
+                runCommand: async (_command, args) => {
+                    calls.push(args);
+                    return { stdout: "", stderr: "", ecode: 0 };
+                },
+            },
+        );
+        const sha = "a".repeat(40);
+        const patch = patchFromSeries(` > ${sha} with-body # Subject`, "Subject\n\nBody\n", reader);
+        assert.strictEqual(await patch.getCommitMessage(), "Subject\n\nBody");
+        assert.deepStrictEqual(calls, [["show", "-s", "--format=%B", sha]]);
+    });
+
     test("Starts with the work tree expanded and toggles its expansion", async () => {
         const reader = new RepoReader(
             { topLevelDir: "/repo" },

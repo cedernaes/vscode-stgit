@@ -226,14 +226,9 @@ abstract class Patch {
         return this.detailsFetcher;
     }
 
-    async getSha(): Promise<string | null> {
-        await this.fetchDetails();
-        return this.sha;
-    }
-
     async getCommitMessage(): Promise<string | null> {
         if (!this.commitMessage) {
-            const sha = await this.getSha();
+            const sha = this.sha;
             if (sha) {
                 this.commitMessage = await this.reader.run("git", ["show", "-s", "--format=%B", sha]);
             }
@@ -913,7 +908,7 @@ class StGitDoc {
         }
     }
     async copyCommitSha() {
-        const sha = await this.curPatch?.getSha();
+        const sha = this.curPatch?.commitSha;
         if (!sha) {
             return;
         }
@@ -1110,7 +1105,7 @@ class StGitDoc {
             return;
         }
         const delta = this.curChange;
-        const sha = await patch.getSha();
+        const sha = patch.commitSha;
         const mergeMode = patch.kind === "I" && delta ? await this.selectMergeDiffMode(delta) : "";
         if (mergeMode === null) {
             return;
