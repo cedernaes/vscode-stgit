@@ -225,21 +225,6 @@ abstract class Patch {
         this.deltas = deltas;
         this.changeLineCounts = lineCounts;
     }
-    getLines(): string[] {
-        const m = this.marked ? "*" : " ";
-        const empty = this.empty ? "(empty) " : "";
-        const caret = this.expanded ? "▾" : "▸";
-        const lines = [`${this.symbol}${m} ${caret} ${empty}${this.description}`];
-        if (this.expanded) {
-            for (const d of this.deltas) {
-                lines.push(d.docLine);
-            }
-            if (!this.deltas.length) {
-                lines.push("     <no files>");
-            }
-        }
-        return lines;
-    }
     updateLineSpan(lineNum: number, lineCount: number) {
         this.lineNum = lineNum;
         this.lineCount = lineCount;
