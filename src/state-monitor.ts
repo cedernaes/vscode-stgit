@@ -1,5 +1,6 @@
 import * as path from "path";
 import type { RepositoryInfo } from "./repo";
+import * as stg from "./stg-commands";
 import type { runCommand } from "./util";
 
 type Watcher = { dispose(): void };
@@ -12,10 +13,7 @@ export async function readRepositoryState(repo: MonitoredRepository, commandRunn
         inhibitLogging: true,
         commandLogLevel: "trace",
     };
-    const [series, status] = await Promise.all([
-        commandRunner("stg", ["series", "-ae", "--commit-id=full", "--description"], options),
-        commandRunner("git", ["status", "--porcelain=v2", "-b"], options),
-    ]);
+    const [series, status] = await Promise.all([commandRunner("stg", stg.series(), options), commandRunner("git", ["status", "--porcelain=v2", "-b"], options)]);
     return JSON.stringify([repo.gitDir, series.ecode, series.stdout, status.ecode, status.stdout]);
 }
 

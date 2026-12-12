@@ -6,6 +6,7 @@ import { spawn } from "child_process";
 import { log, logCommand, info } from "./extension";
 import { RepositoryInfo } from "./repo";
 import { getStGitConfig } from "./config";
+import { errorLine } from "./error-line";
 
 type Command = "stg" | "git";
 
@@ -109,8 +110,9 @@ export async function runAndReportErrors(command: Command, args: string[], opts?
             info(opts.errorMsg);
             log(estr);
         } else {
-            const [part1, ...rest] = estr.split("\n");
-            info(part1);
+            const message = errorLine(estr);
+            info(message);
+            const rest = estr.split("\n").filter((line) => line !== message);
             if (rest.length !== 0) {
                 log(rest.join("\n"));
             }

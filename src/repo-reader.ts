@@ -1,3 +1,4 @@
+import * as stg from "./stg-commands";
 import type { run, runCommand } from "./util";
 import type { StGitChangeTotals } from "./stgit-webview";
 
@@ -79,7 +80,7 @@ export class RepoReader {
     }
 
     async readPatchSeries() {
-        const [series, gitHead] = await Promise.all([this.runCommand("stg", ["series", "-ae", "--commit-id=full", "--description"]), this.run("git", ["rev-parse", "HEAD"])]);
+        const [series, gitHead] = await Promise.all([this.runCommand("stg", stg.series()), this.run("git", ["rev-parse", "HEAD"])]);
         const entries = series.ecode === 0 ? series.stdout.split("\n").filter(Boolean).map(parseSeriesLine) : [];
         const top = entries.find((entry) => entry.status === ">");
         return { series, entries, gitHead, needRepair: !!top && top.sha !== gitHead };

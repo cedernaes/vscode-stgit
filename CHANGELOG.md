@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The `stgit` output channel now logs the version of StGit when the extension starts. It used to log an empty version.
+- When a rebase stops at a conflict, the message now says so. It used to say only which commit StGit was rebasing to.
+- Commands that move the cursor in the StGit window, such as marking a patch, now work right after the window opens or moves to another group. They used to be lost while the window was still loading.
 
 ## [2.3.0] - 2026-12-11
 

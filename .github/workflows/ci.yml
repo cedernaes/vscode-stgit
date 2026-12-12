@@ -56,6 +56,18 @@ jobs:
                     - version: 2.0.0
                       file: stgit-2.0.0.tar.gz
                       sha256: b7b6d41aeb3fc509444fcf06aca64ad2d8e538900ad75d826c4a64e660ae8a16
+                    # Shipped in pkgsrc
+                    - version: 2.4.7
+                      file: stgit_2.4.7-1_amd64.deb
+                      sha256: 18696fd38edbffd0da01f539b302b262733e3d3d2109f4155b5d8f575af4b4fc
+                    # Shipped in Nix and Guix
+                    - version: 2.5.3
+                      file: stgit_2.5.3-1_amd64.deb
+                      sha256: e496094c5c9a265bc3d08bb88a9cfda121480e3820a791511c6ebd5f081984ea
+                    # Shipped in Debian unstable and Ubuntu 26.10
+                    - version: 2.6.1
+                      file: stgit_2.6.1-1_amd64.deb
+                      sha256: df3a131398d4a10aa2aef506a03b9cb88f428446f8a24f298d79c068541a3fa0
                     # A recent StGit
                     - version: 2.7.0
                       file: stgit_2.7.0-1_amd64.deb
@@ -113,6 +125,10 @@ jobs:
                       sudo install "stgit-$VERSION/target/release/stg" /usr/local/bin/stg
                   fi
                   stg --version
+
+            - name: Run the StGit tests
+              # They run each StGit command line of the extension against StGit, without VS Code.
+              run: npm run test:stgit
 
             - name: Run the integration tests
               # VS Code needs a display, even when only running tests.

@@ -17,6 +17,7 @@ import { RepositoryInfo } from "./repo";
 import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
+import * as stg from "./stg-commands";
 import { isStGitSelection, nextMarkablePatchId, StGitChangeTotals, StGitFileMotion, StGitLineCounts, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
 import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
 import { run, runAndReportErrors, runCommand } from "./util";
@@ -713,7 +714,7 @@ class StGitDoc {
             reader.run("git", ["symbolic-ref", "--short", "HEAD"]),
             reader.run("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { inhibitLogging: true }),
             reader.readPatchSeries(),
-            reader.run("stg", ["id", "--", "{base}"]),
+            reader.run("stg", stg.baseCommit()),
             getStGitVersion(),
         ]);
         const messagesBySha = new Map<string, string>();
@@ -779,15 +780,15 @@ class StGitDoc {
             void window.showErrorMessage(`StGit ${minimumStGitVersion} or later is required, but StGit ${version} is installed`);
         }
     }
-    async refresh(extraArgs: string[] = []) {
+    async refresh(patch?: string) {
         if (this.index.deltas.length) {
             this.index.setChanges([], { addedLines: 0, deletedLines: 0 });
             this.notifyDirty();
-            await run("stg", ["refresh", "--index", ...extraArgs]);
+            await run("stg", stg.refresh({ index: true, patch }));
         } else {
             this.workTree.setChanges([], { addedLines: 0, deletedLines: 0 });
             this.notifyDirty();
-            await run("stg", ["refresh", ...extraArgs]);
+            await run("stg", stg.refresh({ patch }));
         }
         this.reload();
     }
@@ -806,22 +807,22 @@ class StGitDoc {
             info("More than one patch is selected.");
             return;
         }
-        await this.refresh(["-p", marked[0].label]);
+        await this.refresh(marked[0].label);
     }
     async repair() {
-        await run("stg", ["repair"]);
+        await run("stg", stg.repair());
         this.reload();
     }
     async initializeBranch() {
-        await run("stg", ["init"]);
+        await run("stg", stg.init());
         this.reload();
     }
     async gotoPatch() {
         const p = this.curPatch;
         if (p?.label) {
-            await runAndReportErrors("stg", ["goto", "--", p.label]);
+            await runAndReportErrors("stg", stg.goto(p.label));
         } else if (p?.kind === "H") {
-            await runAndReportErrors("stg", ["pop", "-a"]);
+            await runAndReportErrors("stg", stg.popAll());
         } else {
             return;
         }
@@ -847,10 +848,10 @@ class StGitDoc {
         }
         if (popped.length) {
             const patches = popped.map((p) => p.label);
-            await runAndReportErrors("stg", ["push", "--", ...patches]);
+            await runAndReportErrors("stg", stg.pushPatches(patches));
         } else if (applied.length) {
             const patches = applied.map((p) => p.label);
-            await runAndReportErrors("stg", ["pop", "--", ...patches]);
+            await runAndReportErrors("stg", stg.popPatches(patches));
         }
         this.reload();
     }
@@ -865,9 +866,9 @@ class StGitDoc {
             return;
         }
         if ([this.index, this.workTree].includes(p)) {
-            await runAndReportErrors("stg", ["float", "--", ...patches]);
+            await runAndReportErrors("stg", stg.float(patches));
         } else if (this.applied.includes(p)) {
-            await runAndReportErrors("stg", ["sink", "-t", p.label, "--", ...patches]);
+            await runAndReportErrors("stg", stg.sink(p.label, patches));
         }
         this.reload();
     }
@@ -905,7 +906,7 @@ class StGitDoc {
     // The message is written in the template that `stg new` and `stg edit` open in an editor, with the patch name,
     // author and date above it, which can be changed too, and help below it
     async createPatch() {
-        const template = await runAndReportErrors("stg", ["new", "--save-template", "-"], { trim: false });
+        const template = await runAndReportErrors("stg", stg.newTemplate(), { trim: false });
         if (template.ecode === 0) {
             await this.openCommentEditor(template.stdout, "create");
         }
@@ -915,7 +916,7 @@ class StGitDoc {
         if (!p || !["+", "-"].includes(p.kind)) {
             return;
         }
-        const template = await runAndReportErrors("stg", ["edit", "--save-template", "-", "--", p.label], { trim: false });
+        const template = await runAndReportErrors("stg", stg.editTemplate(p.label), { trim: false });
         if (template.ecode === 0) {
             await this.openCommentEditor(template.stdout, "edit", p);
         }
@@ -942,8 +943,10 @@ class StGitDoc {
             showStatusMessage("Empty commit message: no patch created");
             return;
         }
-        const args = editing.kind === "create" ? ["new", "--file", "-"] : ["edit", "--file", "-", "--", editing.patch?.label ?? ""];
-        const result = await runCommand("stg", args, { stdin: msg });
+        const result =
+            editing.kind === "create"
+                ? await runCommand("stg", stg.newFromTemplate(), { stdin: msg })
+                : await runCommand("stg", stg.editFromTemplate(editing.patch?.label ?? ""), { stdin: msg });
         if (result.ecode !== 0) {
             log(result.stderr);
             const action = editing.kind === "create" ? "create the patch" : `update ${editing.patch?.label}`;
@@ -1023,7 +1026,7 @@ class StGitDoc {
         const patch = patches[descriptions.findIndex((x) => x === desc)];
         const msg = (await patch.getCommitMessage()) ?? desc;
 
-        const result = await runCommand("stg", ["squash", "-m", msg, ...labels]);
+        const result = await runCommand("stg", stg.squash(msg, labels));
         if (!result.ecode) {
             patches.forEach((p) => p.setMarked(false));
         }
@@ -1033,10 +1036,10 @@ class StGitDoc {
         const patch = this.curPatch;
         const patches = this.patches.filter((p) => p.marked).map((p) => p.label);
         if (patches.length) {
-            await run("stg", ["delete", ...patches]);
+            await run("stg", stg.deletePatches(patches));
             this.reload();
         } else if (patch?.kind === "-" || patch?.kind === "+") {
-            await run("stg", ["delete", patch.label]);
+            await run("stg", stg.deletePatches([patch.label]));
             this.reload();
         }
     }
@@ -1264,7 +1267,7 @@ class StGitDoc {
         await vscode.commands.executeCommand("workbench.action.quickOpen", ">StGit: ");
     }
     async newPatch() {
-        await run("stg", ["new", "-m", "New patch"]);
+        await run("stg", stg.newPatch("New patch"));
         this.reload();
     }
     async createBranch() {
@@ -1274,7 +1277,7 @@ class StGitDoc {
         if (!branch) {
             return;
         }
-        await runAndReportErrors("stg", ["branch", "--create", branch]);
+        await runAndReportErrors("stg", stg.createBranch(branch));
         this.newUpstream = false;
         this.reload();
     }
@@ -1312,7 +1315,7 @@ class StGitDoc {
             placeHolder: "Select upstream branch for rebase",
         });
         if (base) {
-            const result = await runAndReportErrors("stg", ["rebase", "--", base]);
+            const result = await runAndReportErrors("stg", stg.rebase(base));
             this.reload();
             if (result.ecode === 0) {
                 showStatusMessage(`Rebased series on top of '${base}'`);
@@ -1608,7 +1611,7 @@ class StGitDoc {
         this.reloadIndexAndWorkTree();
     }
     async undo() {
-        await runAndReportErrors("stg", ["undo"]);
+        await runAndReportErrors("stg", stg.undo());
         this.reload();
     }
     async hardUndo() {
@@ -1616,19 +1619,19 @@ class StGitDoc {
         if (!(await getUserConfirmation(msg))) {
             return;
         }
-        await runAndReportErrors("stg", ["undo", "--hard"]);
+        await runAndReportErrors("stg", stg.hardUndo());
         this.reload();
     }
     async redo() {
-        await runAndReportErrors("stg", ["redo"]);
+        await runAndReportErrors("stg", stg.redo());
         this.reload();
     }
     async popCurrentPatch() {
-        await runAndReportErrors("stg", ["pop"]);
+        await runAndReportErrors("stg", stg.pop());
         this.reload();
     }
     async pushNextPatch() {
-        await runAndReportErrors("stg", ["push"]);
+        await runAndReportErrors("stg", stg.push());
         this.reload();
     }
     async setHistorySize() {
@@ -1644,21 +1647,21 @@ class StGitDoc {
         const curPatch = this.curPatch;
         if (curPatch?.kind === "H") {
             const n = this.history.length - this.history.indexOf(curPatch);
-            await run("stg", ["uncommit", `-n${n}`]);
+            await run("stg", stg.uncommit(n));
         } else if (curPatch?.kind === "+") {
             const n = this.applied.indexOf(curPatch) + 1;
-            await run("stg", ["commit", `-n${n}`]);
+            await run("stg", stg.commit({ count: n }));
         } else {
             return;
         }
         this.reload();
     }
     async commitPatch() {
-        await runAndReportErrors("stg", ["commit"]);
+        await runAndReportErrors("stg", stg.commit());
         this.reload();
     }
     async uncommitPatch() {
-        await runAndReportErrors("stg", ["uncommit", "-n1"]);
+        await runAndReportErrors("stg", stg.uncommit(1));
         this.reload();
     }
     toggleShowingUnknownFiles() {
@@ -1856,6 +1859,8 @@ class StGitMode {
                 enableScripts: true,
                 localResourceRoots: [assetRoot],
             });
+            // The latest request to move the cursor, which a webview that is still loading misses
+            let navigation: StGitNavigation | undefined;
             this.stgit = new StGitDoc(
                 panel,
                 repo,
@@ -1866,12 +1871,12 @@ class StGitMode {
                 },
                 (target, selectionVersion, reveal) => {
                     if (this.stgit?.panel === panel) {
-                        const message: StGitNavigation = { type: "navigate", target, selectionVersion, reveal };
-                        void panel.webview.postMessage(message);
+                        navigation = { type: "navigate", target, selectionVersion, reveal };
+                        void panel.webview.postMessage(navigation);
                     }
                 },
             );
-            panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(panel, message));
+            panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(panel, message, navigation));
             panel.onDidChangeViewState(() => {
                 const doc = this.stgit;
                 if (doc?.panel === panel) {
@@ -1901,7 +1906,7 @@ class StGitMode {
             style: vscode.Uri.joinPath(assetRoot, "index.css").with({ query }),
         });
     }
-    private async handleMessage(panel: vscode.WebviewPanel, raw: unknown) {
+    private async handleMessage(panel: vscode.WebviewPanel, raw: unknown, navigation?: StGitNavigation) {
         const doc = this.stgit;
         if (!doc || doc.panel !== panel || !raw || typeof raw !== "object") {
             return;
@@ -1909,6 +1914,10 @@ class StGitMode {
         const message = raw as Record<string, unknown>;
         if (message.type === "ready") {
             void panel.webview.postMessage({ type: "render", state: doc.viewState });
+            // Sent again, in case it came while the webview was loading. The webview ignores it if it is out of date.
+            if (navigation) {
+                void panel.webview.postMessage(navigation);
+            }
             // VS Code recreates the webview when the panel is opened, moved to another
             // group or shown again after being hidden, and focuses the panel before the
             // new content has loaded, so keyboard focus never reaches it. Focus it again

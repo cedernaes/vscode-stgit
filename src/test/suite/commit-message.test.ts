@@ -6,8 +6,9 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { messageScheme } from "../../message-editor";
 
+// Up to 20 seconds: the webview of the StGit pane can take that long to load on a busy machine
 async function until(what: string, condition: () => boolean) {
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 400; attempt++) {
         if (condition()) {
             return;
         }
@@ -113,6 +114,35 @@ suite("Writing commit messages", function () {
             }
             run("git", "restore", "--staged", "--worktree", "file.txt");
             run("stg", "delete", "--", "review-sample");
+        }
+    });
+
+    test("moves the cursor as a command asked while the webview of the pane was loading", async () => {
+        const diff = () => vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "stgit-diff");
+        const pane = vscode.window.tabGroups.activeTabGroup;
+        run("stg", "new", "-m", "Marked while loading", "marked-while-loading");
+        let reviewing = false;
+        try {
+            await fs.writeFile(path.join(dir, "file.txt"), "marked contents\n");
+            run("stg", "refresh");
+            const sha = run("git", "rev-parse", "HEAD").trim();
+            await vscode.commands.executeCommand("stgit.reload");
+            await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            reviewing = true;
+            await until("Review mode opens a diff", () => diff() !== undefined);
+            // As when the pane moves to another group, VS Code loads its webview anew, and the mark comes before it has loaded
+            await vscode.commands.executeCommand("workbench.action.webview.reloadWebviewAction");
+            await vscode.commands.executeCommand("stgit.markPatch");
+            await until("the diff of the marked patch opens", () => diff()?.document.uri.fragment === `sha=${sha}`);
+        } finally {
+            if (reviewing) {
+                await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            }
+            const side = vscode.window.tabGroups.all.find((group) => group.viewColumn === diff()?.viewColumn);
+            if (side && side !== pane) {
+                await vscode.window.tabGroups.close(side, true);
+            }
+            run("stg", "delete", "--", "marked-while-loading");
         }
     });
 
