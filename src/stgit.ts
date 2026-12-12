@@ -152,8 +152,6 @@ abstract class Patch {
     private commitMessage: string | null = null;
     private changeLineCounts?: StGitLineCounts;
 
-    // Line number for this patch in the StGit window
-    lineNum = 0;
     // Number of lines displayed in the StGit window
     lineCount = 0;
 
