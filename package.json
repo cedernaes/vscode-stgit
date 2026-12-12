@@ -144,11 +144,6 @@
         ],
         "grammars": [
             {
-                "language": "stgit-buffer",
-                "scopeName": "source.stgit",
-                "path": "./syntaxes/stgit.tmLanguage.json"
-            },
-            {
                 "language": "stgit-message",
                 "scopeName": "text.stgit-message",
                 "path": "./syntaxes/stgit-message.tmLanguage.json"
