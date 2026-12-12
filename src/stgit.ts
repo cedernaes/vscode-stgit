@@ -205,7 +205,11 @@ abstract class Patch {
         this.changeLineCounts = lineCounts;
     }
 
-    protected abstract doFetchDetails(): Promise<void>;
+    // The files of the row's commit; the Index and the Work Tree list their changes instead
+    protected async doFetchDetails(): Promise<void> {
+        const tree = await this.reader.readCommitFiles(this.sha!);
+        this.deltas = Delta.fromDiff(tree);
+    }
 
     setMarked(marked: boolean): boolean {
         if (this.kind !== "+" && this.kind !== "-") {
@@ -271,11 +275,6 @@ export class StGitPatch extends Patch {
         const patch = new this(reader, formatCommitDescription(entry.description, commitMessage), entry.name, kind, entry.empty, symbol);
         patch.sha = entry.sha;
         return patch;
-    }
-    protected async doFetchDetails(): Promise<void> {
-        // Set by fromSeries
-        const tree = await this.reader.readCommitFiles(this.sha!);
-        this.deltas = Delta.fromDiff(tree);
     }
 }
 
@@ -370,10 +369,6 @@ export class History extends Patch {
     constructor(reader: RepoReader, sha: string, description: string) {
         super(reader, description, "", "H", false);
         this.sha = sha;
-    }
-    protected async doFetchDetails(): Promise<void> {
-        const tree = await this.reader.readCommitFiles(this.sha);
-        this.deltas = Delta.fromDiff(tree);
     }
     static async fromRev(reader: RepoReader, rev: string, limit: number) {
         if (limit === 0) {
