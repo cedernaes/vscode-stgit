@@ -180,6 +180,39 @@ suite("Writing commit messages", function () {
         assert.strictEqual(topSubject(), "Saved and closed");
     });
 
+    test("asks before discarding a changed message, and keeps it unless told to discard it", async () => {
+        // The question is modal, so it is answered by a stand-in
+        const window = vscode.window as { showWarningMessage: (message: string, ...rest: unknown[]) => Thenable<unknown> };
+        const showWarningMessage = window.showWarningMessage;
+        const asked: string[] = [];
+        let answer: string | undefined;
+        window.showWarningMessage = async (message) => {
+            asked.push(message);
+            return answer;
+        };
+        try {
+            await vscode.commands.executeCommand("stgit.createPatch");
+            await until("the message editor opens", () => vscode.window.activeTextEditor?.document.uri.scheme === messageScheme);
+            await vscode.commands.executeCommand("stgit.cancel");
+            await until("the unchanged message editor is gone", () => !messageTabs().length);
+            assert.deepStrictEqual(asked, [], "an unchanged message closes without asking");
+
+            await writeMessage("Changed and cancelled");
+            await vscode.commands.executeCommand("stgit.cancel");
+            assert.deepStrictEqual(asked, ["Close the commit message editor? Unsaved changes may be lost."]);
+            assert.strictEqual(messageTabs().length, 1, "dismissing the question keeps the message");
+
+            answer = "Discard and Close";
+            await vscode.commands.executeCommand("stgit.cancel");
+            assert.strictEqual(asked.length, 2);
+            await until("the discarded message editor and its group are gone", () => !messageTabs().length && vscode.window.tabGroups.all.length === groups);
+        } finally {
+            window.showWarningMessage = showWarningMessage;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.doesNotMatch(run("stg", "series"), /changed-and-cancelled/);
+    });
+
     test("opens in the configured group and refocuses an existing pane in place", async () => {
         const config = vscode.workspace.getConfiguration("stgit");
         const previous = config.inspect<string>("openLocation")?.globalValue;
