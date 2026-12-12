@@ -968,11 +968,6 @@ class StGitDoc {
             this.reload();
         }
     }
-    async commentCreatePatch() {
-        if (this.editing?.kind === "create") {
-            await this.submitComment();
-        }
-    }
     async completePatchEdit() {
         if (this.editing?.kind === "edit") {
             await this.submitComment();
@@ -1794,7 +1789,6 @@ class StGitMode {
             cmd("pushNextPatch", () => this.stgit?.pushNextPatch()),
             cmd("popCurrentPatch", () => this.stgit?.popCurrentPatch()),
             cmd("movePatchesTo", () => this.stgit?.movePatchesTo()),
-            cmd("commentCreatePatch", () => this.stgit?.commentCreatePatch()),
             cmd("completePatchEdit", () => this.stgit?.completePatchEdit()),
             cmd("submitComment", () => this.stgit?.submitComment()),
             cmd("cancel", () => this.stgit?.cancel()),

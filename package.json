@@ -105,10 +105,6 @@
                     "when": "stgitEditing"
                 },
                 {
-                    "command": "stgit.commentCreatePatch",
-                    "when": "false"
-                },
-                {
                     "command": "stgit.completePatchEdit",
                     "when": "false"
                 }
@@ -134,11 +130,6 @@
             }
         ],
         "commands": [
-            {
-                "command": "stgit.commentCreatePatch",
-                "category": "StGit",
-                "title": "Commit"
-            },
             {
                 "command": "stgit.completePatchEdit",
                 "category": "StGit",
