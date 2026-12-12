@@ -117,6 +117,35 @@ suite("Writing commit messages", function () {
         }
     });
 
+    test("moves the cursor as a command asked while the webview of the pane was loading", async () => {
+        const diff = () => vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "stgit-diff");
+        const pane = vscode.window.tabGroups.activeTabGroup;
+        run("stg", "new", "-m", "Marked while loading", "marked-while-loading");
+        let reviewing = false;
+        try {
+            await fs.writeFile(path.join(dir, "file.txt"), "marked contents\n");
+            run("stg", "refresh");
+            const sha = run("git", "rev-parse", "HEAD").trim();
+            await vscode.commands.executeCommand("stgit.reload");
+            await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            reviewing = true;
+            await until("Review mode opens a diff", () => diff() !== undefined);
+            // As when the pane moves to another group, VS Code loads its webview anew, and the mark comes before it has loaded
+            await vscode.commands.executeCommand("workbench.action.webview.reloadWebviewAction");
+            await vscode.commands.executeCommand("stgit.markPatch");
+            await until("the diff of the marked patch opens", () => diff()?.document.uri.fragment === `sha=${sha}`);
+        } finally {
+            if (reviewing) {
+                await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            }
+            const side = vscode.window.tabGroups.all.find((group) => group.viewColumn === diff()?.viewColumn);
+            if (side && side !== pane) {
+                await vscode.window.tabGroups.close(side, true);
+            }
+            run("stg", "delete", "--", "marked-while-loading");
+        }
+    });
+
     test("takes the patch name and author from the template", async () => {
         const editor = await writeMessage("Named by hand");
         await editor.edit((edit) => {

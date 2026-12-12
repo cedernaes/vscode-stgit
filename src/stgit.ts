@@ -1856,6 +1856,8 @@ class StGitMode {
                 enableScripts: true,
                 localResourceRoots: [assetRoot],
             });
+            // The latest request to move the cursor, which a webview that is still loading misses
+            let navigation: StGitNavigation | undefined;
             this.stgit = new StGitDoc(
                 panel,
                 repo,
@@ -1866,12 +1868,12 @@ class StGitMode {
                 },
                 (target, selectionVersion, reveal) => {
                     if (this.stgit?.panel === panel) {
-                        const message: StGitNavigation = { type: "navigate", target, selectionVersion, reveal };
-                        void panel.webview.postMessage(message);
+                        navigation = { type: "navigate", target, selectionVersion, reveal };
+                        void panel.webview.postMessage(navigation);
                     }
                 },
             );
-            panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(panel, message));
+            panel.webview.onDidReceiveMessage((message: unknown) => void this.handleMessage(panel, message, navigation));
             panel.onDidChangeViewState(() => {
                 const doc = this.stgit;
                 if (doc?.panel === panel) {
@@ -1901,7 +1903,7 @@ class StGitMode {
             style: vscode.Uri.joinPath(assetRoot, "index.css").with({ query }),
         });
     }
-    private async handleMessage(panel: vscode.WebviewPanel, raw: unknown) {
+    private async handleMessage(panel: vscode.WebviewPanel, raw: unknown, navigation?: StGitNavigation) {
         const doc = this.stgit;
         if (!doc || doc.panel !== panel || !raw || typeof raw !== "object") {
             return;
@@ -1909,6 +1911,10 @@ class StGitMode {
         const message = raw as Record<string, unknown>;
         if (message.type === "ready") {
             void panel.webview.postMessage({ type: "render", state: doc.viewState });
+            // Sent again, in case it came while the webview was loading. The webview ignores it if it is out of date.
+            if (navigation) {
+                void panel.webview.postMessage(navigation);
+            }
             // VS Code recreates the webview when the panel is opened, moved to another
             // group or shown again after being hidden, and focuses the panel before the
             // new content has loaded, so keyboard focus never reaches it. Focus it again
