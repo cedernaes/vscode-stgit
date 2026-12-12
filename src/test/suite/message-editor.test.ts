@@ -1,7 +1,8 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
 import { EditorLayout, addColumnOnRight, isStackedBelow } from "../../editor-layout";
-import { MessageEditor, paneViewColumn } from "../../message-editor";
+import type { TestApi } from "../../extension";
+import { type MessageEditor, paneViewColumn } from "../../message-editor";
 
 const layout = () => vscode.commands.executeCommand<EditorLayout>("vscode.getEditorLayout");
 const allTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs);
@@ -33,6 +34,7 @@ const blank = () => vscode.workspace.openTextDocument({ language: "plaintext" })
 
 suite("Commit message editor", function () {
     this.timeout(20000);
+    let extension: TestApi;
     let panel: vscode.WebviewPanel;
     let editor: MessageEditor;
     let closes: string[];
@@ -46,7 +48,7 @@ suite("Commit message editor", function () {
     };
 
     suiteSetup(async () => {
-        await vscode.extensions.getExtension("cedernaes.stgit-revived")!.activate();
+        extension = await vscode.extensions.getExtension<TestApi>("cedernaes.stgit-revived")!.activate();
     });
 
     setup(async () => {
@@ -61,7 +63,7 @@ suite("Commit message editor", function () {
         await until("the pane is active", () => panel.active);
         // The webview takes the focus a moment after it is revealed
         await new Promise((resolve) => setTimeout(resolve, 300));
-        editor = new MessageEditor("Subject\n\nBody\n", panel, (saved) => closes.push(saved), 2);
+        editor = new extension.MessageEditor("Subject\n\nBody\n", panel, (saved) => closes.push(saved), 2);
         await editor.open();
     });
 

@@ -7,6 +7,7 @@ import { window } from "vscode";
 import { registerStGitConfig } from "./config";
 import { registerDiffMode } from "./diff-mode";
 import { registerDiffProvider } from "./diff-provider";
+import { MessageEditor } from "./message-editor";
 import { registerStGitMode } from "./stgit";
 
 class StgitExtension {
@@ -61,11 +62,18 @@ export function info(msg: string) {
     });
 }
 
-export function activate(context: vscode.ExtensionContext) {
+// What the running extension gives its integration tests. A message editor's text is in the extension's own file
+// system, so the tests make their editors with the extension's MessageEditor rather than with a copy of the module.
+export interface TestApi {
+    MessageEditor: typeof MessageEditor;
+}
+
+export function activate(context: vscode.ExtensionContext): TestApi | undefined {
     StgitExtension.instance = new StgitExtension(context);
     registerStGitConfig(context);
     registerDiffProvider(context);
     registerDiffMode(context);
     registerStGitMode(context);
     log("StGit extension activated");
+    return context.extensionMode === vscode.ExtensionMode.Test ? { MessageEditor } : undefined;
 }
