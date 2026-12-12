@@ -4,7 +4,7 @@
 
 import { log } from "./extension";
 import { RepositoryInfo } from "./repo";
-import { run, runCommand, withTempDir } from "./util";
+import { run, runCommand } from "./util";
 
 export async function isUnmerged(path: string) {
     const s = await run("git", ["ls-files", "-s", "-z", "--", path]);
@@ -54,21 +54,7 @@ export async function uncommitFiles(files?: string[]) {
         await run("git", ["read-tree", "HEAD^"]);
     }
 
-    if (!(await hasStGit2())) {
-        // Workaround a problem in StGit 1.x where the refresh fails
-        // when a file is deleted in the index but present in the work tree.
-        await withTempDir(async (tempDir) => {
-            const env = {
-                GIT_WORK_TREE: tempDir,
-                GIT_DIR: repo.gitDir,
-            };
-            await runCommand("stg", ["refresh", "-i"], { env });
-        });
-    } else {
-        // StGit 2.0+ does not have the issue above. The code above does
-        // not work with 2.0+ since GIT_WORK_TREE is unsupported.
-        await runCommand("stg", ["refresh", "-i"]);
-    }
+    await runCommand("stg", ["refresh", "-i"]);
     await run("git", ["read-tree", index]);
 }
 
