@@ -20,7 +20,7 @@ import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
 import * as stg from "./stg-commands";
 import {
-    isStGitSelection,
+    isStGitWebviewMessage,
     nextMarkablePatchId,
     STGIT_CHANGE_KINDS,
     StGitChangeKind,
@@ -1874,12 +1874,15 @@ class StGitMode {
             style: vscode.Uri.joinPath(assetRoot, "index.css"),
         });
     }
-    private async handleMessage(panel: vscode.WebviewPanel, raw: unknown, navigation?: StGitNavigation) {
+    private async handleMessage(panel: vscode.WebviewPanel, message: unknown, navigation?: StGitNavigation) {
         const doc = this.stgit;
-        if (!doc || doc.panel !== panel || !raw || typeof raw !== "object") {
+        if (!doc || doc.panel !== panel) {
             return;
         }
-        const message = raw as Record<string, unknown>;
+        if (!isStGitWebviewMessage(message)) {
+            log("StGit ignored an invalid message from the web view");
+            return;
+        }
         if (message.type === "ready") {
             void panel.webview.postMessage({ type: "render", state: doc.viewState });
             // Sent again, in case it came while the webview was loading. The webview ignores it if it is out of date.
@@ -1902,28 +1905,13 @@ class StGitMode {
             this.focusWhenReady = false;
             this.setWebviewHtml(panel);
         } else if (message.type === "select") {
-            const { selectionVersion } = message;
-            if (!isStGitSelection(message) || typeof selectionVersion !== "number" || !Number.isSafeInteger(selectionVersion) || selectionVersion < 0) {
-                log("StGit ignored an invalid row selection");
-                return;
-            }
-            doc.selectRow(message, selectionVersion);
-        } else if (message.type === "setExpanded" && typeof message.patchId === "string" && typeof message.expanded === "boolean") {
+            doc.selectRow(message, message.selectionVersion);
+        } else if (message.type === "setExpanded") {
             await doc.setPatchExpanded(message.patchId, message.expanded).catch((error) => {
                 void window.showErrorMessage(`StGit could not ${message.expanded ? "expand" : "collapse"} the row: ${error}`);
             });
         } else if (message.type === "fileMotion") {
             const { patchId, motion, selectionVersion } = message;
-            if (
-                typeof patchId !== "string" ||
-                (motion !== "enter" && motion !== "leave" && motion !== "next" && motion !== "previous") ||
-                typeof selectionVersion !== "number" ||
-                !Number.isSafeInteger(selectionVersion) ||
-                selectionVersion < 0
-            ) {
-                log("StGit ignored an invalid file navigation request");
-                return;
-            }
             try {
                 await doc.navigateFiles(patchId, motion, selectionVersion);
             } catch (error) {
@@ -1939,21 +1927,7 @@ class StGitMode {
             await doc.showCommitMessage();
         } else if (message.type === "cancel") {
             await doc.runCommand("cancel", () => doc.cancel());
-        } else if (
-            message.type === "command" &&
-            typeof message.command === "string" &&
-            [
-                "stgit.reload",
-                "stgit.refresh",
-                "stgit.newPatch",
-                "stgit.help",
-                "stgit.toggleExpand",
-                "stgit.markPatch",
-                "stgit.unmarkPatch",
-                "stgit.initializeBranch",
-                "stgit.repair",
-            ].includes(message.command)
-        ) {
+        } else if (message.type === "command") {
             await commands.executeCommand(message.command);
         }
     }

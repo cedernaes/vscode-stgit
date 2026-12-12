@@ -1,14 +1,7 @@
-import type { StGitFileMotion, StGitViewState, StGitWebviewState } from "@/stgit-webview";
-
-export type ExtensionMessage =
-    | { type: "ready" | "reload" | "cancel" | "submit" | "showMessage" }
-    | ({ type: "select"; selectionVersion: number } & StGitViewState["selected"])
-    | { type: "setExpanded"; patchId: string; expanded: boolean }
-    | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
-    | { type: "command"; command: string };
+import type { StGitWebviewMessage, StGitWebviewState } from "@/stgit-webview";
 
 declare function acquireVsCodeApi(): {
-    postMessage(message: ExtensionMessage): void;
+    postMessage(message: StGitWebviewMessage): void;
     getState(): unknown;
     setState(state: StGitWebviewState): void;
 };

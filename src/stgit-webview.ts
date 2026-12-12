@@ -57,7 +57,7 @@ export interface StGitViewState {
     branch: string;
     submodule: string;
     notice: string;
-    noticeCommand: string;
+    noticeCommand: StGitWebviewCommand | "";
     rows: StGitViewRow[];
     selected: { patchId: string; path?: string; emptyList?: true };
     selectionVersion: number;
@@ -77,6 +77,65 @@ export interface StGitNavigation {
 }
 
 export type StGitFileMotion = "enter" | "leave" | "next" | "previous";
+
+// The commands that the web view may run
+export const STGIT_WEBVIEW_COMMANDS = [
+    "stgit.reload",
+    "stgit.refresh",
+    "stgit.newPatch",
+    "stgit.help",
+    "stgit.toggleExpand",
+    "stgit.markPatch",
+    "stgit.unmarkPatch",
+    "stgit.initializeBranch",
+    "stgit.repair",
+] as const;
+export type StGitWebviewCommand = (typeof STGIT_WEBVIEW_COMMANDS)[number];
+
+// The messages that the web view sends to the extension, one type each, so that checking the type narrows a message
+export type StGitWebviewMessage =
+    | { type: "ready" }
+    | { type: "reload" }
+    | { type: "cancel" }
+    | { type: "submit" }
+    | { type: "showMessage" }
+    | ({ type: "select"; selectionVersion: number } & StGitViewState["selected"])
+    | { type: "setExpanded"; patchId: string; expanded: boolean }
+    | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
+    | { type: "command"; command: StGitWebviewCommand };
+
+function isSelectionVersion(value: unknown): value is number {
+    return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+export function isStGitWebviewMessage(value: unknown): value is StGitWebviewMessage {
+    if (!value || typeof value !== "object") {
+        return false;
+    }
+    const message = value as Record<string, unknown>;
+    switch (message.type) {
+        case "ready":
+        case "reload":
+        case "cancel":
+        case "submit":
+        case "showMessage":
+            return true;
+        case "select":
+            return isSelectionVersion(message.selectionVersion) && isStGitSelection(message);
+        case "setExpanded":
+            return typeof message.patchId === "string" && typeof message.expanded === "boolean";
+        case "fileMotion":
+            return (
+                typeof message.patchId === "string" &&
+                (message.motion === "enter" || message.motion === "leave" || message.motion === "next" || message.motion === "previous") &&
+                isSelectionVersion(message.selectionVersion)
+            );
+        case "command":
+            return STGIT_WEBVIEW_COMMANDS.includes(message.command as StGitWebviewCommand);
+        default:
+            return false;
+    }
+}
 
 // View state that lives in the webview; saved with setState() because VS Code recreates the webview when it is hidden or moved
 export interface StGitWebviewState {

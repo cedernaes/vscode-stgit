@@ -1,7 +1,7 @@
 import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
-import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewCommand, StGitWebviewState } from "@/stgit-webview";
 import { fileName, fileStatus, hasNoMessage, isSubmodule, rowDescription } from "./describe";
 import { api } from "./vscode-api";
 
@@ -12,7 +12,7 @@ type Choose = (selection: Selection, row?: HTMLTableRowElement) => void;
 type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation | { type: "fileMotionFinished"; selectionVersion: number };
 
 const savedState = parseStGitWebviewState(api.getState());
-const command = (command: string) => api.postMessage({ type: "command", command });
+const command = (command: StGitWebviewCommand) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
 // The counts reach their cells through a context, so that new counts redraw those cells and nothing else
 const FileCounts = createContext(noFileCounts);

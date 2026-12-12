@@ -6,8 +6,16 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
 import * as ts from "typescript";
-import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewDevServerHtml, stgitWebviewHtml } from "@/stgit-webview";
-import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import {
+    isStGitWebviewMessage,
+    nextMarkablePatchId,
+    parseStGitWebviewState,
+    reconcileStGitSelection,
+    reconcileStGitViewState,
+    stgitWebviewDevServerHtml,
+    stgitWebviewHtml,
+} from "@/stgit-webview";
+import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewState, StGitWebviewMessage, StGitWebviewState } from "@/stgit-webview";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -257,6 +265,43 @@ suite("StGit view snapshots", () => {
         assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140" }), { cursor });
         // The commit message editor of older versions kept its caret and height here
         assert.deepStrictEqual(parseStGitWebviewState({ ...saved, composer: { selectionStart: 3, selectionEnd: 7, height: "260px" } }), saved);
+    });
+
+    test("accepts only messages from the web view that have the shape of their type", () => {
+        const valid: StGitWebviewMessage[] = [
+            { type: "ready" },
+            { type: "reload" },
+            { type: "cancel" },
+            { type: "submit" },
+            { type: "showMessage" },
+            { type: "select", patchId: "P:patch-a", selectionVersion: 0 },
+            { type: "select", patchId: "P:patch-a", path: "patch-a/first.ts", selectionVersion: 3 },
+            { type: "select", patchId: "P:patch-a", emptyList: true, selectionVersion: 3 },
+            { type: "setExpanded", patchId: "P:patch-a", expanded: false },
+            { type: "fileMotion", patchId: "P:patch-a", motion: "previous", selectionVersion: 3 },
+            { type: "command", command: "stgit.repair" },
+        ];
+        for (const message of valid) {
+            assert.ok(isStGitWebviewMessage(JSON.parse(JSON.stringify(message))), JSON.stringify(message));
+        }
+        const invalid: unknown[] = [
+            undefined,
+            "ready",
+            {},
+            { type: "render" },
+            { type: "select", patchId: "P:patch-a" },
+            { type: "select", patchId: "P:patch-a", selectionVersion: -1 },
+            { type: "select", patchId: "P:patch-a", selectionVersion: 1.5 },
+            { type: "select", patchId: "P:patch-a", emptyList: true, path: "patch-a/first.ts", selectionVersion: 3 },
+            { type: "setExpanded", patchId: "P:patch-a", expanded: "true" },
+            { type: "fileMotion", patchId: "P:patch-a", motion: "up", selectionVersion: 3 },
+            { type: "fileMotion", motion: "next", selectionVersion: 3 },
+            { type: "command", command: "workbench.action.terminal.new" },
+            { type: "command" },
+        ];
+        for (const message of invalid) {
+            assert.ok(!isStGitWebviewMessage(message), JSON.stringify(message));
+        }
     });
 });
 
