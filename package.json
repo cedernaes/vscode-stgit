@@ -126,12 +126,6 @@
         },
         "languages": [
             {
-                "id": "stgit-buffer",
-                "filenames": [
-                    "StGit"
-                ]
-            },
-            {
                 "id": "stgit-message",
                 "aliases": [
                     "StGit Message"

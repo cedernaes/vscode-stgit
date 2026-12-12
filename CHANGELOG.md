@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Removed the `stgit-buffer` language, left over from before the StGit window became a web view. VS Code used to pick it for any file named `StGit`.
+
 ## [2.3.0] - 2026-12-11
 
 ### Added
