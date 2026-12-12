@@ -726,7 +726,7 @@
     "scripts": {
         "vscode:prepublish": "npm run compile",
         "compile": "tsc -p ./ && npm run compile:extension && npm run compile:tools && npm run compile:webview",
-        "compile:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --sourcemap --outfile=out/extension.js",
+        "compile:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --keep-names --sourcemap --outfile=out/extension.js",
         "compile:tools": "esbuild \"src/test/**/*.ts\" src/release.ts \"src/docs/screenshot/*.ts\" --bundle --platform=node --format=cjs --target=node20 --packages=external --sourcemap --outbase=src --outdir=out",
         "compile:webview": "tsc --noEmit -p tsconfig.webview.json && esbuild src/webview/index.tsx --bundle --platform=browser --format=iife --jsx=automatic --minify --target=es2020 --outdir=out/webview",
         "format": "prettier --write .",
