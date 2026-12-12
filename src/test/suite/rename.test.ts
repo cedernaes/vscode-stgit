@@ -14,7 +14,9 @@ suite("Git diffs", () => {
     test("Displays renames with Git similarity scores", () => {
         const changes = Delta.fromDiff(":100644 100644 abc123 def456 R091\0old.txt\0new.txt\0");
         assert.strictEqual(changes.length, 1);
-        assert.strictEqual(changes[0].docLine.trim(), "Rename 91%       old.txt -> new.txt");
+        assert.strictEqual(changes[0].statusLabel, "Rename 91%");
+        assert.strictEqual(changes[0].path, "old.txt");
+        assert.strictEqual(changes[0].destPath, "new.txt");
     });
 
     test("Lists many worktree changes with one Git diff", async () => {
