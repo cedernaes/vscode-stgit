@@ -97,19 +97,6 @@ export class Delta {
         }
         return "";
     }
-    get docLine() {
-        const what = Delta.STATUS_MESSAGE[this.status];
-        const similarity = this.status === "R" ? ` ${Number(this.score)}%` : "";
-        const s = `${what}${similarity}${this.permissionDelta}`;
-        const dest = this.destPath ? ` -> ${this.destPath}` : "";
-        const submoduleMarker = this.isSubmodule ? " [submodule]" : "";
-        const s2 = `     ${s.padEnd(16)} ${this.path}${dest}${submoduleMarker}`;
-        const sinfo = this.stageInfoString;
-        if (!sinfo && !dest && !submoduleMarker) {
-            return s2;
-        }
-        return `${s2.padEnd(50)} ${sinfo}`;
-    }
     get statusLabel() {
         const similarity = this.status === "R" ? ` ${Number(this.score)}%` : "";
         return `${Delta.STATUS_MESSAGE[this.status]}${similarity}${this.permissionDelta}${this.stageInfoString ? ` ${this.stageInfoString}` : ""}`;
