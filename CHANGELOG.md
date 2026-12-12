@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The Files column shows only how many files each patch has.
   - A long branch name stays on one line and ends in "…"; its tooltip shows all of it.
   - A thin moving line under the header shows loading, instead of a spinner next to the branch name.
+  - In panes narrower than 400 pixels, the buttons to reload, refresh and create a patch are hidden. Their keys and the "…" menu still work.
 
 ## [2.4.0] - 2026-12-12
 

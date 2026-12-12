@@ -1384,6 +1384,44 @@ suite("StGit webview", () => {
         }
     });
 
+    test("leaves the branch name room in a narrow pane by hiding the buttons that have keys", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document } = webview;
+        const style = document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        document.head.append(style);
+        // jsdom does not apply media queries, so this applies those of the form (max-width: ...px) for a pane as wide as given
+        const hiddenButtons = (width: number) => {
+            const rules = [...style.sheet!.cssRules].flatMap((rule) => {
+                const maxWidth = /^\(max-width:\s*(\d+)px\)$/.exec((rule as CSSMediaRule).media?.mediaText ?? "")?.[1];
+                return maxWidth !== undefined && width <= Number(maxWidth) ? [...(rule as CSSMediaRule).cssRules] : [];
+            });
+            return [...document.querySelectorAll("header button")]
+                .filter((button) => rules.some((rule) => (rule as CSSStyleRule).style?.display === "none" && button.matches((rule as CSSStyleRule).selectorText)))
+                .map((button) => button.getAttribute("aria-label"));
+        };
+        try {
+            webview.render({
+                branch: "emaus/660-unable-to-change-product-is-visible <-> upstream/*",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [],
+            });
+            await until(() => document.querySelectorAll("header button").length === 4);
+            assert.deepStrictEqual(hiddenButtons(600), []);
+            assert.deepStrictEqual(hiddenButtons(340), ["Reload status", "Refresh patch", "New patch"]);
+        } finally {
+            dom.window.close();
+        }
+    });
+
     test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;

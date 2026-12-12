@@ -364,13 +364,13 @@ const ViewHeader = memo(function ViewHeader({
                     <div className="branch" title={branch}>
                         {branch}
                     </div>
-                    <button className="tool" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
+                    <button className="tool optional" title="Reload status (g)" aria-label="Reload status" onClick={() => command("stgit.reload")}>
                         <RotateCcw size={17} />
                     </button>
-                    <button className="tool" title="Refresh patch (r)" aria-label="Refresh patch" onClick={() => command("stgit.refresh")}>
+                    <button className="tool optional" title="Refresh patch (r)" aria-label="Refresh patch" onClick={() => command("stgit.refresh")}>
                         <RefreshCw size={17} />
                     </button>
-                    <button className="tool" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
+                    <button className="tool optional" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
                         <Plus size={17} />
                     </button>
                     <button className="tool" title="StGit commands (h)" aria-label="StGit commands" onClick={() => command("stgit.help")}>

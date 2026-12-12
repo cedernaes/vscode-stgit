@@ -359,6 +359,12 @@ tr.selected .mark {
         padding: 8px;
     }
 }
+/* The buttons that it hides each have a key, and the StGit commands button lists them */
+@media (max-width: 400px) {
+    .tool.optional {
+        display: none;
+    }
+}
 @media (max-width: 320px) {
     body:has(.review-details) {
         padding-inline: 0;
