@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { StGitStateMonitor, StateMonitorSources, readRepositoryState } from "../../state-monitor";
+import { StGitStateMonitor, StateMonitorSources, readRepositoryState } from "@/state-monitor";
 
 const firstRepo = { gitDir: "/first/.git", topLevelDir: "/first" };
 const secondRepo = { gitDir: "/second/.git", topLevelDir: "/second" };

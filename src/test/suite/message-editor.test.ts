@@ -1,8 +1,8 @@
 import * as assert from "assert";
 import * as vscode from "vscode";
-import { EditorLayout, addColumnOnRight, isStackedBelow } from "../../editor-layout";
-import type { TestApi } from "../../extension";
-import { type MessageEditor, paneViewColumn } from "../../message-editor";
+import { EditorLayout, addColumnOnRight, isStackedBelow } from "@/editor-layout";
+import type { TestApi } from "@/extension";
+import { type MessageEditor, paneViewColumn } from "@/message-editor";
 
 const layout = () => vscode.commands.executeCommand<EditorLayout>("vscode.getEditorLayout");
 const allTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs);

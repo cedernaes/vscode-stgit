@@ -6,8 +6,8 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
 import * as ts from "typescript";
-import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "../../stgit-webview";
-import type { StGitNavigation, StGitViewState, StGitWebviewState } from "../../stgit-webview";
+import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "@/stgit-webview";
+import type { StGitNavigation, StGitViewState, StGitWebviewState } from "@/stgit-webview";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {

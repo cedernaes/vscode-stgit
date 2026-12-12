@@ -4,11 +4,11 @@ import * as fs from "fs/promises";
 import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
-import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
-import { getStGitVersion } from "../../git";
-import { parseSeriesLine, RepoReader } from "../../repo-reader";
-import { RepositoryInfo } from "../../repo";
-import { formatCommitDescription, History, StGitPatch, WorkTree } from "../../stgit";
+import { findHunkTargetLine, HunkTarget } from "@/diff-mode";
+import { getStGitVersion } from "@/git";
+import { parseSeriesLine, RepoReader } from "@/repo-reader";
+import { RepositoryInfo } from "@/repo";
+import { formatCommitDescription, History, StGitPatch, WorkTree } from "@/stgit";
 import { useStGitConfig } from "./stgit-config";
 
 // Builds a patch the way the patch list does, from one line of `stg series`

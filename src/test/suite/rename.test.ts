@@ -4,11 +4,11 @@ import * as os from "os";
 import * as path from "path";
 import { execFileSync } from "child_process";
 import * as vscode from "vscode";
-import { Delta, History, Index, WorkTree } from "../../stgit";
-import { DiffProvider } from "../../diff-provider";
-import { RepositoryInfo } from "../../repo";
-import { RepoReader } from "../../repo-reader";
-import { run, runCommand } from "../../util";
+import { Delta, History, Index, WorkTree } from "@/stgit";
+import { DiffProvider } from "@/diff-provider";
+import { RepositoryInfo } from "@/repo";
+import { RepoReader } from "@/repo-reader";
+import { run, runCommand } from "@/util";
 import { useStGitConfig } from "./stgit-config";
 
 suite("Git diffs", () => {

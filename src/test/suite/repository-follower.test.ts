@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { RepositoryFollower } from "../../repository-follower";
+import { RepositoryFollower } from "@/repository-follower";
 
 const firstRepo = { gitDir: "/first/.git" };
 const secondRepo = { gitDir: "/second/.git" };

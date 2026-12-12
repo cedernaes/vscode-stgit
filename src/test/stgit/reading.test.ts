@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { isOlderThanMinimum, parseStGitVersion } from "../../stgit-version";
+import { isOlderThanMinimum, parseStGitVersion } from "@/stgit-version";
 import { stg } from "./recorder";
 import { execute, home, Repository } from "./repository";
 

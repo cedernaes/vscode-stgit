@@ -1,4 +1,4 @@
-import * as commands from "../../stg-commands";
+import * as commands from "@/stg-commands";
 
 // The command lines the tests ran, each as its function and the options it was given. Each test file is bundled with
 // a copy of this module of its own, so they are kept on the process, for every-command-line.test.ts to see all of them.
