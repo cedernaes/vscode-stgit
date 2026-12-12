@@ -420,11 +420,6 @@ export class History extends Patch {
         super(reader, description, "", "H", false);
         this.sha = sha;
     }
-    getLines(): string[] {
-        const lines = super.getLines();
-        lines[0] = `${this.expanded ? "▾" : "▸"} ${this.description}`;
-        return lines;
-    }
     protected async doFetchDetails(): Promise<void> {
         const tree = await this.reader.readCommitFiles(this.sha);
         this.deltas = Delta.fromDiff(tree);
