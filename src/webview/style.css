@@ -230,6 +230,10 @@ tr.highlighted:not(.selected) {
 .entry .tag.empty {
     color: var(--vscode-descriptionForeground);
 }
+/* How similar a renamed file is to its old version */
+.entry .tag.similarity {
+    color: var(--vscode-descriptionForeground);
+}
 .file[data-kind="U"] .symbol {
     color: var(--vscode-gitDecoration-conflictingResourceForeground, var(--vscode-terminal-ansiBrightRed));
 }

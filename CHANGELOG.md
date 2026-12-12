@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The StGit window makes better use of narrow panes:
   - The Status column is only as wide as its symbols.
   - The Files column shows only how many files each patch has.
+  - A renamed file shows how similar it is to its old version, such as "91%", before its name.
   - A long branch name stays on one line and ends in "…"; its tooltip shows all of it.
   - A thin moving line under the header shows loading, instead of a spinner next to the branch name.
   - In panes narrower than 400 pixels, the buttons to reload, refresh and create a patch are hidden. Their keys and the "…" menu still work.

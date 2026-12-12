@@ -1496,8 +1496,48 @@ suite("StGit webview", () => {
                     "X-Unknown: odd.txt",
                 ],
             );
-            assert.strictEqual(rows[0].querySelector(".name")?.textContent, "old.txt → new.txt");
+            assert.strictEqual(rows[0].querySelector(".name")?.textContent, "91%old.txt → new.txt");
             assert.strictEqual(rows[10].querySelector(".name")?.textContent, "submodulevendor/lib");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("shows how similar a renamed file is to its old version before its name", async () => {
+        const webview = await openWebview(undefined);
+        const file = (path: string, kind: StGitChangeKind, fields: Partial<StGitViewFile> = {}): StGitViewFile => ({
+            path,
+            kind,
+            srcMode: "100644",
+            destMode: "100644",
+            highlighted: false,
+            ...fields,
+        });
+        const files = [
+            file("src/a/very/long/path/to/the/old/name.ts", "R", { destination: { path: "src/a/very/long/path/to/the/new/name.ts", similarity: 91 } }),
+            file("copy.txt", "C", { destination: { path: "copied.txt", similarity: 80 } }),
+            file("file.txt", "M"),
+        ];
+        try {
+            webview.render({
+                branch: "feature/renames",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "I:" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [{ id: "I:", kind: "I", title: "", expanded: true, marked: false, empty: false, highlighted: false, files }],
+            });
+            await until(() => webview.document.querySelectorAll("tr.file").length === files.length);
+            const tags = [...webview.document.querySelectorAll("tr.file .name")].map((name) => [...name.querySelectorAll(".tag")].map((tag) => tag.textContent));
+            assert.deepStrictEqual(tags, [["91%"], [], []]);
+            // Before the name, so that a long path never cuts it off
+            const name = webview.document.querySelector("tr.file .name")!;
+            assert.strictEqual(name.firstElementChild?.className, "tag similarity");
         } finally {
             webview.dom.window.close();
         }

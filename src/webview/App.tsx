@@ -595,6 +595,7 @@ const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { p
             <td className="symbol">{file.kind}</td>
             <td className="name">
                 {isSubmodule(file) && <span className="tag">submodule</span>}
+                {file.kind === "R" && <span className="tag similarity">{file.destination?.similarity ?? 0}%</span>}
                 {fileName(file)}
             </td>
             <td />
