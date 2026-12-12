@@ -1,7 +1,7 @@
 import type { StGitFileMotion, StGitViewState, StGitWebviewState } from "@/stgit-webview";
 
 export type ExtensionMessage =
-    | { type: "ready" | "cancel" | "submit" | "showMessage" }
+    | { type: "ready" | "reload" | "cancel" | "submit" | "showMessage" }
     | ({ type: "select"; selectionVersion: number } & StGitViewState["selected"])
     | { type: "setExpanded"; patchId: string; expanded: boolean }
     | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }

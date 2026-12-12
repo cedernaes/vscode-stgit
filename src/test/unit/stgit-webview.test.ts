@@ -6,7 +6,7 @@ import { buildSync } from "esbuild";
 import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
 import * as ts from "typescript";
-import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewHtml } from "@/stgit-webview";
+import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewDevServerHtml, stgitWebviewHtml } from "@/stgit-webview";
 import type { StGitNavigation, StGitViewState, StGitWebviewState } from "@/stgit-webview";
 
 async function until(condition: () => boolean) {
@@ -261,6 +261,15 @@ suite("StGit webview", () => {
         assert.match(html, /src="vscode-resource:.*index\.js\?v=1"/);
         assert.match(html, /href="vscode-resource:.*index\.css\?v=1"/);
         assert.doesNotMatch(html, /<script>.*<\/script>/s);
+    });
+
+    test("loads the webview from the dev server under a CSP that allows only the server and the nonce of its styles", () => {
+        const html = stgitWebviewDevServerHtml("http://localhost:5180", "abc123");
+        const csp = html.match(/http-equiv="Content-Security-Policy" content="([^"]*)"/)?.[1];
+        assert.strictEqual(csp, "default-src 'none'; style-src 'nonce-abc123'; script-src http://localhost:5180; connect-src http://localhost:5180 ws://localhost:5180;");
+        assert.match(html, /<meta property="csp-nonce" nonce="abc123">/);
+        assert.match(html, /<script type="module" src="http:\/\/localhost:5180\/src\/webview\/dev\.ts"><\/script>/);
+        assert.doesNotMatch(html, /<script[^>]*>[^<]/);
     });
 
     test("renders state safely and sends selection, commands and commit message actions", async () => {

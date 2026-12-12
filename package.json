@@ -732,7 +732,7 @@
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\" \"npm run compile:extension -- --watch\" \"npm run compile:tools -- --watch\"",
-        "watch:webview": "esbuild src/webview/index.tsx --bundle --platform=browser --format=iife --jsx=automatic --target=es2020 --outdir=out/webview --watch",
+        "watch:webview": "vite",
         "pretest": "npm run compile && npm run lint && npm run test:grammar",
         "lint": "eslint src",
         "test": "node ./out/test/runTest.js",
@@ -753,6 +753,7 @@
         "@types/react-dom": "^19.3.0",
         "@types/vscode": "^1.91.0",
         "@typescript/native": "npm:typescript@^7.0.2",
+        "@vitejs/plugin-react": "^6.3.1",
         "@vscode/test-electron": "^3.1.0",
         "@vscode/vsce": "^4.1.1",
         "concurrently": "^10.0.6",
@@ -768,6 +769,7 @@
         "react-dom": "^19.3.1",
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript-eslint": "^8.74.0",
+        "vite": "^8.4.2",
         "vscode-tmgrammar-test": "^0.1.3"
     },
     "overrides": {

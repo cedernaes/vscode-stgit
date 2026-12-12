@@ -2,6 +2,7 @@
 // Copyright (C) 2026, Erasmus Cedernaes
 // SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
 
+import { randomUUID } from "crypto";
 import * as vscode from "vscode";
 import { commands, window, workspace } from "vscode";
 import { formatUpstream } from "./branch-label";
@@ -18,7 +19,17 @@ import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
 import * as stg from "./stg-commands";
-import { isStGitSelection, nextMarkablePatchId, StGitChangeTotals, StGitFileMotion, StGitLineCounts, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import {
+    isStGitSelection,
+    nextMarkablePatchId,
+    StGitChangeTotals,
+    StGitFileMotion,
+    StGitLineCounts,
+    StGitNavigation,
+    StGitViewState,
+    stgitWebviewDevServerHtml,
+    stgitWebviewHtml,
+} from "./stgit-webview";
 import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
 import { run, runAndReportErrors, runCommand } from "./util";
 
@@ -1707,6 +1718,8 @@ class StGitMode {
     private assetReloadTimer: ReturnType<typeof setTimeout> | undefined;
     // Whether the next "ready" from the webview should pull keyboard focus into it
     private focusWhenReady = true;
+    // The Vite dev server that serves the webview in the Extension Development Host, if any
+    private readonly webviewDevServer: string | undefined;
     private repositoryFollower = new RepositoryFollower({
         lookup: (directory: string) => RepositoryInfo.createForPath(directory),
         current: () => this.stgit?.repo ?? null,
@@ -1717,6 +1730,9 @@ class StGitMode {
     });
 
     constructor(private readonly context: vscode.ExtensionContext) {
+        if (context.extensionMode === vscode.ExtensionMode.Development) {
+            this.webviewDevServer = process.env.STGIT_WEBVIEW_DEV_SERVER || undefined;
+        }
         const cmd = (cmd: string, func: () => void | Promise<unknown>) => {
             return commands.registerCommand(`stgit.${cmd}`, () => {
                 const doc = this.stgit;
@@ -1899,6 +1915,10 @@ class StGitMode {
         }
     }
     private setWebviewHtml(panel: vscode.WebviewPanel) {
+        if (this.webviewDevServer) {
+            panel.webview.html = stgitWebviewDevServerHtml(this.webviewDevServer, randomUUID());
+            return;
+        }
         const assetRoot = vscode.Uri.joinPath(this.context.extensionUri, "out", "webview");
         const query = `v=${this.assetRevision}`;
         panel.webview.html = stgitWebviewHtml(panel.webview, {
@@ -1928,6 +1948,11 @@ class StGitMode {
                 // In the current column: the panel's viewColumn is out of date once groups before it come or go
                 panel.reveal(undefined, false);
             }
+        } else if (message.type === "reload" && this.webviewDevServer) {
+            // The dev server reloads the webview after changes it cannot apply in place, which VS Code does not
+            // support. A new page takes its place instead, which keeps the focus of the webview.
+            this.focusWhenReady = false;
+            this.setWebviewHtml(panel);
         } else if (message.type === "select") {
             const { selectionVersion } = message;
             if (!isStGitSelection(message) || typeof selectionVersion !== "number" || !Number.isSafeInteger(selectionVersion) || selectionVersion < 0) {

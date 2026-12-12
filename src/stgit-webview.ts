@@ -174,3 +174,23 @@ export function stgitWebviewHtml(webview: vscode.Webview, assets: { script: vsco
 </body>
 </html>`;
 }
+
+// The page in the Extension Development Host, which loads the webview from the Vite dev server so that changes
+// apply in place. Vite adds the styles in <style> elements, with the nonce of the csp-nonce element.
+export function stgitWebviewDevServerHtml(server: string, nonce: string): string {
+    const { origin, host } = new URL(server);
+    return `<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-${nonce}'; script-src ${origin}; connect-src ${origin} ws://${host};">
+    <meta property="csp-nonce" nonce="${nonce}">
+    <title>StGit</title>
+    <script type="module" src="${origin}/src/webview/dev.ts"></script>
+</head>
+<body>
+    <div id="root"></div>
+</body>
+</html>`;
+}
