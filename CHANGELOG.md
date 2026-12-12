@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Removed the `stgit-buffer` language, left over from before the StGit window became a web view. VS Code used to pick it for any file named `StGit`.
 - Removed what was left of the support for StGit 1.x, which the StGit window could no longer list patches with. StGit 2.0 or later is required.
 
+### Fixed
+
+- The `stgit` output channel now logs the version of StGit when the extension starts. It used to log an empty version.
+
 ## [2.3.0] - 2026-12-11
 
 ### Added

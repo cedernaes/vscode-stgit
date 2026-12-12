@@ -4,6 +4,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import * as vscode from "vscode";
 import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
+import { getStGitVersion } from "../../git";
 import { parseSeriesLine, RepoReader } from "../../repo-reader";
 import { RepositoryInfo } from "../../repo";
 import { formatCommitDescription, History, StGitPatch, WorkTree } from "../../stgit";
@@ -284,6 +285,18 @@ suite("Extension Test Suite", () => {
         assert.deepStrictEqual(commit.deltas, []);
         await commit.toggleExpanded();
         assert.strictEqual(commit.isExpanded, false);
+    });
+
+    test("Reads the StGit version without a selected repository", async () => {
+        await vscode.extensions.getExtension("cedernaes.stgit-revived")!.activate();
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        // As when the extension starts, before the StGit window has opened on a repository
+        RepositoryInfo.setSelectedRepo(null);
+        try {
+            assert.match((await getStGitVersion({ forceRefresh: true })) ?? "", /^\d+\.\d+/);
+        } finally {
+            RepositoryInfo.setSelectedRepo(previousRepo);
+        }
     });
 
     test("Registers StGit webview actions without a virtual document", async () => {

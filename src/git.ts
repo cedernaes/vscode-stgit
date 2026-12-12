@@ -2,6 +2,7 @@
 // Copyright (C) 2026, Erasmus Cedernaes
 // SPDX-License-Identifier: GPL-3.0-or-later AND BSD-2-Clause
 
+import * as os from "os";
 import { log } from "./extension";
 import { RepositoryInfo } from "./repo";
 import { run, runCommand } from "./util";
@@ -62,7 +63,8 @@ let stgVersionGetter: Promise<string | null> | null = null;
 
 export function getStGitVersion(opts?: { forceRefresh?: boolean }): Promise<string | null> {
     async function getter(): Promise<string> {
-        const result = await run("stg", ["version", "-s"]);
+        // It is read when the extension starts, before a repository is selected, and works in any directory
+        const result = await run("stg", ["version", "-s"], { cwd: os.homedir() });
         for (const s of result.split("\n")) {
             if (s.startsWith("Stacked Git ")) {
                 return s.split("\n")[0].replace("Stacked Git ", "").trim();
