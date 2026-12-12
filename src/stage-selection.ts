@@ -1,10 +1,3 @@
-export function remainingIndexFileLine(indexLine: number, fileIndex: number, fileCount: number): number {
-    if (fileIndex > 0) {
-        return indexLine + fileIndex;
-    }
-    return fileCount > 1 ? indexLine + 2 : indexLine;
-}
-
 export function correspondingLine(previous: string, next: string, line: number): number {
     const oldLines = previous.split("\n");
     const newLines = next.split("\n");
