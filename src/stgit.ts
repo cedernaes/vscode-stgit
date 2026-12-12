@@ -801,9 +801,6 @@ class StGitDoc {
         if (!marked.length && p && this.applied.includes(p)) {
             marked.push(p);
         }
-        if (!marked) {
-            return;
-        }
         if (marked.length !== 1) {
             info("More than one patch is selected.");
             return;
