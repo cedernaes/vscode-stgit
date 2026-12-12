@@ -15,12 +15,12 @@ export class DiffProvider {
     constructor(context: vscode.ExtensionContext) {
         const diffProvider: vscode.TextDocumentContentProvider = {
             onDidChange: this.changeEmitter.event,
-            provideTextDocumentContent: (uri, token) => {
+            provideTextDocumentContent: (uri) => {
                 return DiffProvider.instance?.provideDiff(uri) ?? "";
             },
         };
         const blobProvider: vscode.TextDocumentContentProvider = {
-            provideTextDocumentContent: (uri, token) => {
+            provideTextDocumentContent: (uri) => {
                 return DiffProvider.instance?.provideTextBlob(uri) ?? "";
             },
         };
