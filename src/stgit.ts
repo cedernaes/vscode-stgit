@@ -212,10 +212,6 @@ abstract class Patch {
         this.deltas = deltas;
         this.changeLineCounts = lineCounts;
     }
-    updateLineSpan(lineNum: number, lineCount: number) {
-        this.lineNum = lineNum;
-        this.lineCount = lineCount;
-    }
 
     protected abstract doFetchDetails(): Promise<void>;
 
