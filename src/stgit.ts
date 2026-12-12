@@ -280,8 +280,8 @@ export class StGitPatch extends Patch {
         return patch;
     }
     protected async doFetchDetails(): Promise<void> {
-        this.sha ??= await this.reader.run("stg", ["id", "--", this.label]);
-        const tree = await this.reader.readCommitFiles(this.sha);
+        // Set by fromSeries
+        const tree = await this.reader.readCommitFiles(this.sha!);
         this.deltas = Delta.fromDiff(tree);
     }
 }
