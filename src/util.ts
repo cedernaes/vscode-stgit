@@ -71,12 +71,12 @@ export async function runCommand(command: Command, args: string[], opts?: RunOpt
     });
 
     let exitCode = -1;
-    await new Promise<void>((resolve, _) => {
+    await new Promise<void>((resolve) => {
         proc.on("close", (code) => {
             exitCode = code ?? 1;
             resolve();
         });
-        proc.on("error", (err) => {
+        proc.on("error", () => {
             exitCode = -1;
             resolve();
         });
