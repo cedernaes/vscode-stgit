@@ -14,6 +14,7 @@ body {
     font-family: var(--vscode-editor-font-family, monospace);
 }
 header {
+    position: relative;
     padding: 5px 10px 3px;
     background: var(--vscode-editor-background);
     border-bottom: 1px solid var(--vscode-panel-border);
@@ -29,7 +30,9 @@ header {
     min-width: 0;
     font-size: 1em;
     font-weight: 600;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .submodule {
     color: var(--vscode-terminal-ansiCyan, var(--vscode-charts-blue));
@@ -59,19 +62,39 @@ tr:focus-visible {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: -1px;
 }
-/* Always rendered with a fixed size so toggling it never shifts the layout */
+/* A line over the bottom border of the header, so that showing it never shifts the layout */
 .loading {
-    display: inline-grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    flex-shrink: 0;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    overflow: hidden;
+    pointer-events: none;
 }
-.loading .spinner {
+.loading .progress {
+    position: absolute;
+    width: 30%;
+    height: 100%;
+    background: var(--vscode-progressBar-background);
     visibility: hidden;
+    animation: progress 1.5s ease-in-out infinite;
 }
-.loading.active .spinner {
+.loading.active .progress {
     visibility: visible;
+}
+@keyframes progress {
+    from {
+        left: -30%;
+    }
+    to {
+        left: 100%;
+    }
+}
+body.vscode-reduce-motion .loading .progress {
+    left: 0;
+    width: 100%;
+    animation: none;
 }
 .visually-hidden {
     position: absolute;
@@ -80,23 +103,6 @@ tr:focus-visible {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
-}
-.spinner {
-    width: 12px;
-    height: 12px;
-    border: 2px solid var(--vscode-progressBar-background);
-    border-right-color: transparent;
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-    to {
-        transform: rotate(360deg);
-    }
-}
-body.vscode-reduce-motion .spinner {
-    animation: none;
-    border-right-color: currentColor;
 }
 .notice {
     display: flex;
@@ -122,12 +128,13 @@ th {
 th:first-child {
     width: 42px;
 }
+/* Fits the one-character symbols of patches and files */
 th:nth-child(2) {
-    width: 92px;
+    width: 10px;
 }
-/* Fits the longer file statuses, "Rename 100%" and "Modified +x" */
+/* Fits its heading, which is as wide as the file counts need */
 th:nth-child(4) {
-    width: 100px;
+    width: 5ch;
 }
 td {
     padding: 1px 6px;
@@ -200,8 +207,7 @@ tr.highlighted:not(.selected) {
     padding-left: 18px;
     color: var(--vscode-descriptionForeground);
 }
-.file .symbol,
-.file td:last-child {
+.file .symbol {
     font-weight: 600;
 }
 /* Placed before the text so that it lines up from row to row and long text never cuts it off */
@@ -224,38 +230,32 @@ tr.highlighted:not(.selected) {
 .entry .tag.empty {
     color: var(--vscode-descriptionForeground);
 }
-.file[data-kind="U"] .symbol,
-.file[data-kind="U"] td:last-child {
+/* How similar a renamed file is to its old version */
+.entry .tag.similarity {
+    color: var(--vscode-descriptionForeground);
+}
+.file[data-kind="U"] .symbol {
     color: var(--vscode-gitDecoration-conflictingResourceForeground, var(--vscode-terminal-ansiBrightRed));
 }
 .file[data-kind="D"] .symbol,
-.file[data-kind="D"] td:last-child,
-.file[data-kind="R"] .symbol,
-.file[data-kind="R"] td:last-child {
+.file[data-kind="R"] .symbol {
     color: var(--vscode-gitDecoration-deletedResourceForeground, var(--vscode-terminal-ansiBrightRed));
 }
 .file[data-kind="A"] .symbol,
-.file[data-kind="A"] td:last-child,
 .file[data-kind="C"] .symbol,
-.file[data-kind="C"] td:last-child,
-.file[data-kind="O"] .symbol,
-.file[data-kind="O"] td:last-child {
+.file[data-kind="O"] .symbol {
     color: var(--vscode-gitDecoration-addedResourceForeground, var(--vscode-terminal-ansiBrightGreen));
 }
 .file[data-kind="M"] .symbol,
-.file[data-kind="M"] td:last-child,
-.file[data-kind="T"] .symbol,
-.file[data-kind="T"] td:last-child {
+.file[data-kind="T"] .symbol {
     color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-terminal-ansiBrightYellow));
 }
-.file[data-kind="X"] .symbol,
-.file[data-kind="X"] td:last-child {
+.file[data-kind="X"] .symbol {
     color: var(--vscode-editorWarning-foreground, var(--vscode-terminal-ansiBrightYellow));
 }
 tr.selected .name,
 tr.selected .tag,
 tr.selected .symbol,
-tr.selected td:last-child,
 tr.selected .mark {
     color: inherit;
 }
@@ -359,14 +359,14 @@ tr.selected .mark {
     #root:not(:has(.review-details)) :is(th, td):nth-child(4) {
         display: none;
     }
-    th:nth-child(2) {
-        width: 80px;
-    }
-    #root:has(.review-details) th:nth-child(2) {
-        width: 42px;
-    }
     header {
         padding: 8px;
+    }
+}
+/* The buttons that it hides each have a key, and the StGit commands button lists them */
+@media (max-width: 400px) {
+    .tool.optional {
+        display: none;
     }
 }
 @media (max-width: 320px) {
