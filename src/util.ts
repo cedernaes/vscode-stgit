@@ -10,7 +10,6 @@ import { spawn } from "child_process";
 import { log, logCommand, info } from "./extension";
 import { RepositoryInfo } from "./repo";
 import { getStGitConfig } from "./config";
-import { hasStGit2 } from "./git";
 
 type Command = "stg" | "git";
 
@@ -109,16 +108,7 @@ export async function run(command: Command, args: string[], opts?: RunOpts): Pro
 export async function runAndReportErrors(command: Command, args: string[], opts?: RunOpts): Promise<CommandResult> {
     const result = await runCommand(command, args, opts);
     if (result.ecode !== 0) {
-        let estr = result.stderr;
-        if (command === "stg" && !(await hasStGit2())) {
-            const m = estr
-                .split("\n")
-                .filter((s) => s.includes(":"))
-                .join("\n");
-            if (m) {
-                estr = m;
-            }
-        }
+        const estr = result.stderr;
         if (opts?.errorMsg) {
             info(opts.errorMsg);
             log(estr);
