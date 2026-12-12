@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The StGit window makes better use of narrow panes:
   - The Status column is only as wide as its symbols.
+  - The Files column shows only how many files each patch has.
 
 ## [2.4.0] - 2026-12-12
 

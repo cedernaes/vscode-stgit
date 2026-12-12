@@ -513,7 +513,7 @@ suite("StGit webview", () => {
             state.rows[0].description = "Updated patch";
             state.rows[0].files[0].status = "Added";
             render();
-            await until(() => file.textContent?.includes("Added") ?? false);
+            await until(() => file.getAttribute("title")?.startsWith("Added") ?? false);
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
             assert.strictEqual(file.getAttribute("aria-selected"), "true", "even a newer snapshot is data, not navigation");
             assert.strictEqual(dom.window.document.activeElement, file);
@@ -821,7 +821,7 @@ suite("StGit webview", () => {
             renderedRows.length = 0;
             state.rows[0].files[0].status = "Added";
             render();
-            await until(() => dom.window.document.querySelector('tr[data-path="patch-a.ts"]')?.textContent?.endsWith("Added") ?? false);
+            await until(() => dom.window.document.querySelector<HTMLElement>('tr[data-path="patch-a.ts"]')?.title.startsWith("Added") ?? false);
             assert.deepStrictEqual(renderedRows, ["+:patch-a:patch-a.ts"]);
 
             renderedRows.length = 0;
@@ -1054,11 +1054,11 @@ suite("StGit webview", () => {
             await until(() => first?.lastElementChild?.textContent === "2");
             pressKey(webview.dom, "ArrowRight");
             await until(() => webview.selectedRow()?.dataset.path === "file.txt");
-            assert.strictEqual(webview.selectedRow()?.lastElementChild?.textContent, "Modified");
+            assert.strictEqual(webview.selectedRow()?.querySelector(".symbol")?.textContent, "M");
 
             pressKey(webview.dom, "ArrowDown");
             await until(() => webview.selectedRow()?.dataset.path === "other.txt");
-            assert.strictEqual(webview.selectedRow()?.lastElementChild?.textContent, "Added");
+            assert.strictEqual(webview.selectedRow()?.querySelector(".symbol")?.textContent, "A");
             assert.strictEqual(footer()?.querySelector("pre")?.textContent, details);
             assert.strictEqual(footer()?.querySelector(".review-totals"), totals, "file navigation keeps the owning patch's totals");
             assert.deepStrictEqual(counts(totals), ["+10", "-4"]);
@@ -1256,6 +1256,55 @@ suite("StGit webview", () => {
             assert.ok(parseFloat(webview.dom.window.getComputedStyle(heading).width) <= 12, "one character fits in 12 pixels");
             // The heading does not fit, but screen readers still name the column
             assert.strictEqual(heading.querySelector(".visually-hidden")?.textContent, "Status");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("shows only the file counts of patches in the Files column", async () => {
+        const webview = await openWebview(undefined);
+        const style = webview.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        webview.document.head.append(style);
+        const state: StGitViewState = {
+            branch: "feature/columns",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: { "P:patch": 1 },
+            rows: [
+                {
+                    id: "P:patch",
+                    kind: "+",
+                    symbol: "+",
+                    description: "Patch",
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    noMessage: false,
+                    files: [{ path: "old.txt", name: "old.txt → new.txt", status: "Rename 100%", kind: "R", highlighted: false }],
+                },
+            ],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.document.querySelector('tr[data-path="old.txt"]'));
+            const patch = webview.document.querySelector<HTMLTableRowElement>('tr[data-patch-id="P:patch"]:not(.file)')!;
+            const file = webview.document.querySelector<HTMLTableRowElement>('tr[data-path="old.txt"]')!;
+            assert.strictEqual(patch.lastElementChild?.textContent, "1");
+            // The letter in the Status column shows the kind of change, and the tooltip spells it out
+            assert.strictEqual(file.lastElementChild?.textContent, "");
+            assert.strictEqual(file.querySelector(".symbol")?.textContent, "R");
+            assert.strictEqual(file.title, "Rename 100%: old.txt → new.txt");
+            const heading = webview.document.querySelectorAll("th")[3];
+            // jsdom does not lay out the table, so this reads the width that the stylesheet gives the column
+            assert.ok(parseFloat(webview.dom.window.getComputedStyle(heading).width) <= 40, "its heading and the counts fit in 40 pixels");
         } finally {
             webview.dom.window.close();
         }

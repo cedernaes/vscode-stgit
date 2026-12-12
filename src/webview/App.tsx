@@ -591,7 +591,7 @@ const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { p
                 {file.submodule && <span className="tag">submodule</span>}
                 {file.name}
             </td>
-            <td>{file.status}</td>
+            <td />
         </tr>
     );
 });
