@@ -152,9 +152,6 @@ abstract class Patch {
     private commitMessage: string | null = null;
     private changeLineCounts?: StGitLineCounts;
 
-    // Number of lines displayed in the StGit window
-    lineCount = 0;
-
     constructor(
         protected readonly reader: RepoReader,
         public readonly description: string,
