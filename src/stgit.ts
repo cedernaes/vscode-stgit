@@ -79,6 +79,10 @@ export class Delta {
     get isSubmodule() {
         return this.srcMode === "160000" || this.destMode === "160000";
     }
+    // Where the file is after the change: a renamed or copied file is at its destination
+    get newPath(): string {
+        return this.destPath ?? this.path;
+    }
     private get stageInfoString() {
         if (!this.indexStageInfo.length) {
             return "";
@@ -1507,7 +1511,7 @@ class StGitDoc {
                 await this.runMutation(() => this.navigateToSubmodule(delta.path));
                 return;
             }
-            const uri = this.repo.getPathUri(delta.path);
+            const uri = this.repo.getPathUri(delta.newPath);
             if (!uri) {
                 return;
             }

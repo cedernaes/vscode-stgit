@@ -22,6 +22,12 @@ suite("Git diffs", () => {
         assert.strictEqual(changes[0].destPath, "new.txt");
     });
 
+    test("Opens a renamed file at its new path", () => {
+        const [renamed, modified] = Delta.fromDiff(":100644 100644 abc123 def456 R091\0old.txt\0new.txt\0:100644 100644 abc123 def456 M\0file.txt\0");
+        assert.strictEqual(renamed.newPath, "new.txt");
+        assert.strictEqual(modified.newPath, "file.txt");
+    });
+
     test("Lists many worktree changes with one Git diff", async () => {
         const commands: string[] = [];
         const diff = Array.from({ length: 60 }, (_, index) => `:100644 100644 abc123 def456 M\0file-${index}\0`).join("");
