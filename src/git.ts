@@ -60,11 +60,6 @@ export async function uncommitFiles(files?: string[]) {
 
 let stgVersionGetter: Promise<string | null> | null = null;
 
-export async function hasStGit2() {
-    const version = await getStGitVersion();
-    return version && !version?.startsWith("1");
-}
-
 export function getStGitVersion(opts?: { forceRefresh?: boolean }): Promise<string | null> {
     async function getter(): Promise<string> {
         const result = await run("stg", ["version", "-s"]);
