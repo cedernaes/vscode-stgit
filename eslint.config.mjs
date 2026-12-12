@@ -16,7 +16,17 @@ export default defineConfig({
         "max-len": ["error", { code: 180 }],
         // Make all control statements use curly braces
         curly: ["error", "all"],
-        "@typescript-eslint/no-unused-vars": "off",
+        // Unused code is an error, but a name that starts with an underscore may go unused
+        "@typescript-eslint/no-unused-vars": [
+            "error",
+            {
+                args: "all",
+                argsIgnorePattern: "^_",
+                varsIgnorePattern: "^_",
+                caughtErrorsIgnorePattern: "^_",
+                destructuredArrayIgnorePattern: "^_",
+            },
+        ],
         "@typescript-eslint/no-explicit-any": "off",
         "@typescript-eslint/no-non-null-assertion": "off",
     },
