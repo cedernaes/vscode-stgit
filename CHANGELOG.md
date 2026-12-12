@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-12
+
 ### Added
 
 - The StGit window now says when StGit is older than 2.0, which the extension needs. It used to offer to initialize the branch instead.
