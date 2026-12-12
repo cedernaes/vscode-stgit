@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The StGit window now says when StGit is older than 2.0, which the extension needs. It used to offer to initialize the branch instead.
+
 ### Removed
 
 - Removed the `stgit-buffer` language, left over from before the StGit window became a web view. VS Code used to pick it for any file named `StGit`.

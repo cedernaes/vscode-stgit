@@ -9,7 +9,7 @@ import { getStGitConfig } from "./config";
 import { openAndShowDiffDocument, openDiffDocument, refreshDiff } from "./diff-provider";
 import { EditorLayout, addColumnOnRight } from "./editor-layout";
 import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
-import { uncommitFiles } from "./git";
+import { getStGitVersion, uncommitFiles } from "./git";
 import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./message-editor";
 import { MutationGate } from "./mutation-gate";
 import { templateMessage, templateMessageLine } from "./patch-template";
@@ -18,6 +18,7 @@ import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo
 import { RepositoryFollower } from "./repository-follower";
 import { StGitStateMonitor, readRepositoryState } from "./state-monitor";
 import { isStGitSelection, nextMarkablePatchId, StGitChangeTotals, StGitFileMotion, StGitLineCounts, StGitNavigation, StGitViewState, stgitWebviewHtml } from "./stgit-webview";
+import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
 import { run, runAndReportErrors, runCommand } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
@@ -428,6 +429,9 @@ class StGitDoc {
     private stgMissing = false;
     private branchInitialized = true;
     private warnedAboutMissingStgBinary = false;
+    // The version of StGit when it is older than the extension needs
+    private oldStGitVersion: string | null = null;
+    private warnedAboutOldStGit = false;
     private historySize = 5;
     private loadedHistorySize = 5;
     private branchName: string | null = null;
@@ -557,12 +561,14 @@ class StGitDoc {
             submodule: this.relativePathFromRoot,
             notice: this.stgMissing
                 ? "StGit is not installed (stg binary missing)"
-                : !this.branchInitialized
-                  ? "Initialize this branch for StGit"
-                  : this.needRepair
-                    ? "StGit repair needed (Ctrl+U G)"
-                    : "",
-            noticeCommand: this.stgMissing ? "" : !this.branchInitialized ? "stgit.initializeBranch" : this.needRepair ? "stgit.repair" : "",
+                : this.oldStGitVersion
+                  ? `StGit ${minimumStGitVersion} or later is required (found ${this.oldStGitVersion})`
+                  : !this.branchInitialized
+                    ? "Initialize this branch for StGit"
+                    : this.needRepair
+                      ? "StGit repair needed (Ctrl+U G)"
+                      : "",
+            noticeCommand: this.stgMissing || this.oldStGitVersion ? "" : !this.branchInitialized ? "stgit.initializeBranch" : this.needRepair ? "stgit.repair" : "",
             selected: this.selectedRow,
             selectionVersion: this.selectionVersion,
             loading: this.running || this.loading,
@@ -670,6 +676,10 @@ class StGitDoc {
                 if (this.stgMissing) {
                     this.warnAboutMissingStGit();
                 }
+                this.oldStGitVersion = isOlderThanMinimum(state.stgitVersion) ? state.stgitVersion : null;
+                if (this.oldStGitVersion) {
+                    this.warnAboutOldStGit(this.oldStGitVersion);
+                }
                 const shown = new Map(this.patches.map((patch) => [patch.rowId, patch]));
                 for (const patch of [...state.patches, ...state.history]) {
                     patch.useCachedFiles();
@@ -699,11 +709,12 @@ class StGitDoc {
     }
 
     private async readSeries(reader: RepoReader) {
-        const [branch, upstream, { series, entries, gitHead, needRepair }, base] = await Promise.all([
+        const [branch, upstream, { series, entries, gitHead, needRepair }, base, stgitVersion] = await Promise.all([
             reader.run("git", ["symbolic-ref", "--short", "HEAD"]),
             reader.run("git", ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], { inhibitLogging: true }),
             reader.readPatchSeries(),
             reader.run("stg", ["id", "--", "{base}"]),
+            getStGitVersion(),
         ]);
         const messagesBySha = new Map<string, string>();
         if (entries.length) {
@@ -729,6 +740,7 @@ class StGitDoc {
             history,
             historySize,
             needRepair,
+            stgitVersion: stgitVersion ?? "",
         };
     }
 
@@ -759,6 +771,12 @@ class StGitDoc {
         if (!this.warnedAboutMissingStgBinary) {
             this.warnedAboutMissingStgBinary = true;
             window.showErrorMessage("StGit binary (stg) not found");
+        }
+    }
+    warnAboutOldStGit(version: string) {
+        if (!this.warnedAboutOldStGit) {
+            this.warnedAboutOldStGit = true;
+            void window.showErrorMessage(`StGit ${minimumStGitVersion} or later is required, but StGit ${version} is installed`);
         }
     }
     async refresh(extraArgs: string[] = []) {

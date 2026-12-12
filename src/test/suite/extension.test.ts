@@ -1,6 +1,7 @@
 import * as assert from "assert";
 import { execFileSync } from "child_process";
 import * as fs from "fs/promises";
+import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import { findHunkTargetLine, HunkTarget } from "../../diff-mode";
@@ -296,6 +297,56 @@ suite("Extension Test Suite", () => {
             assert.match((await getStGitVersion({ forceRefresh: true })) ?? "", /^\d+\.\d+/);
         } finally {
             RepositoryInfo.setSelectedRepo(previousRepo);
+        }
+    });
+
+    test("Tells when StGit is older than the extension needs", async function () {
+        this.timeout(30000);
+        await vscode.extensions.getExtension("cedernaes.stgit-revived")!.activate();
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-old-"));
+        // Prints the version as StGit 1.5 does, and fails on the options that StGit 1.x does not have
+        const stg = path.join(dir, "stg");
+        await fs.writeFile(stg, '#!/bin/sh\nif [ "$1" = version ]; then echo "Stacked Git 1.5"; exit 0; fi\necho "unknown option" >&2\nexit 2\n', { mode: 0o755 });
+        const repo = path.join(dir, "repo");
+        await fs.mkdir(repo);
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" });
+        git("init", "-q");
+        git("config", "user.name", "Test");
+        git("config", "user.email", "test@example.org");
+        await fs.writeFile(path.join(repo, "file.txt"), "base\n");
+        git("add", "file.txt");
+        git("commit", "-qm", "base");
+        const config = vscode.workspace.getConfiguration("stgit");
+        const previousExecutable = config.inspect<string>("stgitExecutable")?.globalValue;
+        const previousRepo = await RepositoryInfo.getSelectedRepo();
+        const window = vscode.window as { showErrorMessage: (message: string, ...rest: unknown[]) => Thenable<unknown> };
+        const showErrorMessage = window.showErrorMessage;
+        const errors: string[] = [];
+        window.showErrorMessage = async (message) => {
+            errors.push(message);
+            return undefined;
+        };
+        const required = "StGit 2.0 or later is required, but StGit 1.5 is installed";
+        try {
+            await config.update("stgitExecutable", stg, vscode.ConfigurationTarget.Global);
+            await vscode.window.showTextDocument(vscode.Uri.file(path.join(repo, "file.txt")));
+            await vscode.commands.executeCommand("stgit.open");
+            for (let attempt = 0; attempt < 100 && !errors.includes(required); attempt++) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+            }
+            // Long enough for the reloads after the first
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            assert.deepStrictEqual(
+                errors.filter((error) => error === required),
+                [required],
+                "it says so once",
+            );
+        } finally {
+            window.showErrorMessage = showErrorMessage;
+            await config.update("stgitExecutable", previousExecutable, vscode.ConfigurationTarget.Global);
+            await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+            RepositoryInfo.setSelectedRepo(previousRepo);
+            await fs.rm(dir, { recursive: true, force: true });
         }
     });
 
