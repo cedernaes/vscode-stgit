@@ -1013,13 +1013,6 @@ class StGitDoc {
         }
         await this.closeCommentEditor();
     }
-    async cancelEmptyComment() {
-        if (this.editing?.kind === "create" && !this.editing.editor.text) {
-            await this.closeCommentEditor();
-        } else {
-            await this.cancel();
-        }
-    }
     async squashPatches() {
         const patches = this.patches.filter((p) => p.marked);
         if (patches.length <= 1) {
@@ -1787,7 +1780,6 @@ class StGitMode {
             cmd("submitComment", () => this.stgit?.submitComment()),
             cmd("cancel", () => this.stgit?.cancel()),
             cmd("discardCommitMessage", () => this.stgit?.cancel()),
-            cmd("cancelEmptyComment", () => this.stgit?.cancelEmptyComment()),
             cmd("editCommitMessage", () => this.stgit?.editCommitMessage()),
             cmd("copyCommitSha", () => this.stgit?.copyCommitSha()),
             cmd("squashPatches", () => this.stgit?.squashPatches()),
