@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The StGit window makes better use of narrow panes:
+  - The Status column is only as wide as its symbols.
+
 ## [2.4.0] - 2026-12-12
 
 ### Added

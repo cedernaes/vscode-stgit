@@ -1213,6 +1213,54 @@ suite("StGit webview", () => {
         }
     });
 
+    test("keeps the Status column as narrow as its one-character symbols", async () => {
+        const webview = await openWebview(undefined);
+        const style = webview.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        webview.document.head.append(style);
+        const state: StGitViewState = {
+            branch: "feature/columns",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: { "P:patch": 1 },
+            rows: [
+                {
+                    id: "P:patch",
+                    kind: "+",
+                    symbol: "+",
+                    description: "Patch",
+                    expanded: true,
+                    marked: false,
+                    empty: false,
+                    highlighted: false,
+                    noMessage: false,
+                    files: [{ path: "file.txt", name: "file.txt", status: "Modified", kind: "M", highlighted: false }],
+                },
+            ],
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.document.querySelector('tr[data-path="file.txt"]'));
+            assert.deepStrictEqual(
+                [...webview.document.querySelectorAll("tbody .symbol")].map((cell) => cell.textContent),
+                ["+", "M"],
+            );
+            const heading = webview.document.querySelectorAll("th")[1];
+            // jsdom does not lay out the table, so this reads the width that the stylesheet gives the column
+            assert.ok(parseFloat(webview.dom.window.getComputedStyle(heading).width) <= 12, "one character fits in 12 pixels");
+            // The heading does not fit, but screen readers still name the column
+            assert.strictEqual(heading.querySelector(".visually-hidden")?.textContent, "Status");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;

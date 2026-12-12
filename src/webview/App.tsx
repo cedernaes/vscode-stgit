@@ -415,7 +415,9 @@ const tableHeading = (
     <thead>
         <tr>
             <th scope="col" />
-            <th scope="col">Status</th>
+            <th scope="col">
+                <span className="visually-hidden">Status</span>
+            </th>
             <th scope="col">Patch / file</th>
             <th scope="col">Files</th>
         </tr>

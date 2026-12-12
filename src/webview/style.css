@@ -122,8 +122,9 @@ th {
 th:first-child {
     width: 42px;
 }
+/* Fits the one-character symbols of patches and files */
 th:nth-child(2) {
-    width: 92px;
+    width: 10px;
 }
 /* Fits the longer file statuses, "Rename 100%" and "Modified +x" */
 th:nth-child(4) {
@@ -358,12 +359,6 @@ tr.selected .mark {
 @media (max-width: 540px) {
     #root:not(:has(.review-details)) :is(th, td):nth-child(4) {
         display: none;
-    }
-    th:nth-child(2) {
-        width: 80px;
-    }
-    #root:has(.review-details) th:nth-child(2) {
-        width: 42px;
     }
     header {
         padding: 8px;
