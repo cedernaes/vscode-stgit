@@ -7,7 +7,7 @@ import { JSDOM } from "jsdom";
 import * as runtime from "react/jsx-runtime";
 import * as ts from "typescript";
 import { nextMarkablePatchId, parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState, stgitWebviewDevServerHtml, stgitWebviewHtml } from "@/stgit-webview";
-import type { StGitNavigation, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewState, StGitWebviewState } from "@/stgit-webview";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -46,7 +46,7 @@ suite("StGit view snapshots", () => {
                 marked: false,
                 empty: false,
                 highlighted: false,
-                files: ["first", "second"].map((file) => ({ path: `${name}/${file}.ts`, name: file, status: "Modified", kind: "M", highlighted: false })),
+                files: ["first", "second"].map((file) => ({ path: `${name}/${file}.ts`, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false })),
             })),
         };
     }
@@ -83,6 +83,25 @@ suite("StGit view snapshots", () => {
         assert.strictEqual(reconcileStGitViewState(previous, snapshot()), previous);
     });
 
+    test("reuses a renamed or conflicted file whose destination and stages are unchanged", () => {
+        const withMergeFiles = () => {
+            const state = snapshot();
+            state.rows[0].files = [
+                { path: "old.ts", kind: "R", destination: { path: "new.ts", similarity: 91 }, srcMode: "100644", destMode: "100644", highlighted: false },
+                { path: "both.ts", kind: "U", srcMode: "100644", destMode: "100644", stages: { base: false, ours: true, theirs: true }, highlighted: false },
+            ];
+            return state;
+        };
+        const previous = withMergeFiles();
+        assert.strictEqual(reconcileStGitViewState(previous, withMergeFiles()), previous);
+
+        const incoming = withMergeFiles();
+        incoming.rows[0].files[0].destination!.similarity = 100;
+        const next = reconcileStGitViewState(previous, incoming);
+        assert.strictEqual(next.rows[0].files[0], incoming.rows[0].files[0]);
+        assert.strictEqual(next.rows[0].files[1], previous.rows[0].files[1]);
+    });
+
     test("reuses equal Review totals and keeps the rows when the totals change", () => {
         const reviewing = (addedLines: number): StGitViewState => ({
             ...snapshot(),
@@ -111,7 +130,7 @@ suite("StGit view snapshots", () => {
     test("a file update replaces only its file and ancestor references without mutating either snapshot", () => {
         const previous = snapshot();
         const incoming = snapshot();
-        incoming.rows[0].files[0].status = "Added";
+        incoming.rows[0].files[0].kind = "A";
         const next = reconcileStGitViewState(previous, incoming);
         assert.notStrictEqual(next.rows, previous.rows);
         assert.notStrictEqual(next.rows[0], previous.rows[0]);
@@ -326,7 +345,7 @@ suite("StGit webview", () => {
                         marked: false,
                         empty: false,
                         highlighted: false,
-                        files: [{ path: "file-a", name: "file-a", status: "Modified", kind: "M", highlighted: false }],
+                        files: [{ path: "file-a", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                     },
                     {
                         id: "I:",
@@ -337,7 +356,7 @@ suite("StGit webview", () => {
                         marked: false,
                         empty: false,
                         highlighted: false,
-                        files: [{ path: "old-name", name: "old-name -> new-name", status: "Rename 100%", kind: "R", highlighted: false }],
+                        files: [{ path: "old-name", kind: "R", destination: { path: "new-name", similarity: 100 }, srcMode: "100644", destMode: "100644", highlighted: false }],
                     },
                     {
                         id: "W:",
@@ -348,7 +367,7 @@ suite("StGit webview", () => {
                         marked: false,
                         empty: false,
                         highlighted: false,
-                        files: [{ path: "local-file", name: "local-file", status: "Modified", kind: "M", highlighted: false }],
+                        files: [{ path: "local-file", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                     },
                 ],
             };
@@ -476,7 +495,7 @@ suite("StGit webview", () => {
                     marked: false,
                     empty: false,
                     highlighted: false,
-                    files: ["file-a.ts", "file-b.ts", "file-c.ts"].map((name) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false })),
+                    files: ["file-a.ts", "file-b.ts", "file-c.ts"].map((name) => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false })),
                 },
             ],
         };
@@ -511,7 +530,7 @@ suite("StGit webview", () => {
             state.selected = { patchId: "P:patch-a", path: "file-c.ts" };
             state.selectionVersion = 100;
             state.rows[0].description = "Updated patch";
-            state.rows[0].files[0].status = "Added";
+            state.rows[0].files[0].kind = "A";
             render();
             await until(() => file.getAttribute("title")?.startsWith("Added") ?? false);
             assert.strictEqual(dom.window.document.querySelector('tr[data-path="file-a.ts"]'), file);
@@ -598,7 +617,7 @@ suite("StGit webview", () => {
             }),
         });
         dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const state: StGitViewState = {
             branch: "feature/selection-ownership",
             submodule: "",
@@ -787,7 +806,7 @@ suite("StGit webview", () => {
                     marked: false,
                     empty: false,
                     highlighted: false,
-                    files: [{ path: `${name}.ts`, name: `${name}.ts`, status: "Modified", kind: "M", highlighted: false }],
+                    files: [{ path: `${name}.ts`, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                 })),
             };
             const render = () => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "render", state: JSON.parse(JSON.stringify(state)) } }));
@@ -819,7 +838,7 @@ suite("StGit webview", () => {
             assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.unmarkPatch" });
 
             renderedRows.length = 0;
-            state.rows[0].files[0].status = "Added";
+            state.rows[0].files[0].kind = "A";
             render();
             await until(() => dom.window.document.querySelector<HTMLElement>('tr[data-path="patch-a.ts"]')?.title.startsWith("Added") ?? false);
             assert.deepStrictEqual(renderedRows, ["+:patch-a:patch-a.ts"]);
@@ -1014,8 +1033,8 @@ suite("StGit webview", () => {
                     id: "P:first",
                     description: "First",
                     files: [
-                        { path: "file.txt", name: "file.txt", status: "Modified", kind: "M", highlighted: false },
-                        { path: "other.txt", name: "other.txt", status: "Added", kind: "A", highlighted: false },
+                        { path: "file.txt", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false },
+                        { path: "other.txt", kind: "A", srcMode: "100644", destMode: "100644", highlighted: false },
                     ],
                 },
                 { ...row, id: "I:", kind: "I", description: "Index" },
@@ -1097,7 +1116,7 @@ suite("StGit webview", () => {
             cursor: { selected: { patchId: "P:patch-b", path: "patch-b/second.ts" }, selectionVersion: 1 },
             scrollY: 140,
         };
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const row = { kind: "+", symbol: "+", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const host: StGitViewState = {
             branch: "feature/recreation",
@@ -1240,7 +1259,7 @@ suite("StGit webview", () => {
                     empty: false,
                     highlighted: false,
                     noMessage: false,
-                    files: [{ path: "file.txt", name: "file.txt", status: "Modified", kind: "M", highlighted: false }],
+                    files: [{ path: "file.txt", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }],
                 },
             ],
         };
@@ -1288,7 +1307,7 @@ suite("StGit webview", () => {
                     empty: false,
                     highlighted: false,
                     noMessage: false,
-                    files: [{ path: "old.txt", name: "old.txt → new.txt", status: "Rename 100%", kind: "R", highlighted: false }],
+                    files: [{ path: "old.txt", kind: "R", destination: { path: "new.txt", similarity: 100 }, srcMode: "100644", destMode: "100644", highlighted: false }],
                 },
             ],
         };
@@ -1422,6 +1441,72 @@ suite("StGit webview", () => {
         }
     });
 
+    test("describes each changed file from what Git reports about it", async () => {
+        const webview = await openWebview(undefined);
+        const file = (path: string, kind: StGitChangeKind, fields: Partial<StGitViewFile> = {}): StGitViewFile => ({
+            path,
+            kind,
+            srcMode: "100644",
+            destMode: "100644",
+            highlighted: false,
+            ...fields,
+        });
+        const files = [
+            file("old.txt", "R", { destination: { path: "new.txt", similarity: 91 } }),
+            file("copy.txt", "C", { destination: { path: "copied.txt", similarity: 80 } }),
+            file("run.sh", "M", { destMode: "100755" }),
+            file("data.sh", "M", { srcMode: "100755" }),
+            file("added.sh", "A", { srcMode: "000000", destMode: "100755" }),
+            file("theirs.txt", "U", { srcMode: "000000", destMode: "100755", stages: { base: true, ours: true, theirs: false } }),
+            file("ours.txt", "U", { stages: { base: true, ours: false, theirs: true } }),
+            file("both.txt", "U", { stages: { base: false, ours: true, theirs: true } }),
+            file("all.txt", "U", { stages: { base: true, ours: true, theirs: true } }),
+            file("base.txt", "U", { stages: { base: true, ours: false, theirs: false } }),
+            file("vendor/lib", "M", { srcMode: "160000", destMode: "160000" }),
+            file("notes.txt", "O", { srcMode: "000000", destMode: "000000" }),
+            file("odd.txt", "X"),
+        ];
+        try {
+            webview.render({
+                branch: "feature/files",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "I:" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [{ id: "I:", kind: "I", symbol: " ", description: "Index", expanded: true, marked: false, empty: false, highlighted: false, files }],
+            });
+            await until(() => webview.document.querySelectorAll("tr.file").length === files.length);
+            const rows = [...webview.document.querySelectorAll<HTMLTableRowElement>("tr.file")];
+            assert.deepStrictEqual(
+                rows.map((row) => row.title),
+                [
+                    "Rename 91%: old.txt → new.txt",
+                    "Copy: copy.txt → copied.txt",
+                    "Modified +x: run.sh",
+                    "Modified -x: data.sh",
+                    "Added +x: added.sh",
+                    "Unresolved (deleted by them): theirs.txt",
+                    "Unresolved (deleted by us): ours.txt",
+                    "Unresolved (added by both): both.txt",
+                    "Unresolved: all.txt",
+                    "Unresolved (stage 1): base.txt",
+                    "Modified: vendor/lib (submodule)",
+                    "<unknown>: notes.txt",
+                    "X-Unknown: odd.txt",
+                ],
+            );
+            assert.strictEqual(rows[0].querySelector(".name")?.textContent, "old.txt → new.txt");
+            assert.strictEqual(rows[10].querySelector(".name")?.textContent, "submodulevendor/lib");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
@@ -1439,7 +1524,7 @@ suite("StGit webview", () => {
             [...document.querySelectorAll<HTMLTableRowElement>("tbody tr")]
                 .filter((row) => dom.window.getComputedStyle(row).backgroundColor === selectionBackground)
                 .map((row) => row.dataset.path ?? row.dataset.patchId);
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const row = { symbol: "", description: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/motions",
@@ -1566,7 +1651,7 @@ suite("StGit webview", () => {
                 { ...row, id: "I:", kind: "I" },
             ],
         };
-        const files = ["first.ts", "second.ts"].map((path) => ({ path, name: path, status: "Modified", kind: "M", highlighted: false }));
+        const files = ["first.ts", "second.ts"].map((path): StGitViewFile => ({ path, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }));
         const revealed: HTMLElement[] = [];
         dom.window.HTMLElement.prototype.scrollIntoView = function () {
             revealed.push(this);
@@ -1615,7 +1700,7 @@ suite("StGit webview", () => {
     test("Up and Down continue into adjacent sections, including through empty lists", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;
-        const file = (path: string) => ({ path, name: path, status: "Modified", kind: "M", highlighted: false });
+        const file = (path: string): StGitViewFile => ({ path, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
         const state: StGitViewState = {
             branch: "feature/file-traversal",
@@ -1715,7 +1800,7 @@ suite("StGit webview", () => {
             assert.strictEqual(document.activeElement, webview.selectedRow());
             assert.strictEqual(view.scrollY, scrollY);
         };
-        const file = (name: string) => ({ path: name, name, status: "Modified", kind: "M", highlighted: false });
+        const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const row = { symbol: "", description: "", marked: false, empty: false, highlighted: false };
         try {
             webview.render({

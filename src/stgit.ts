@@ -22,7 +22,10 @@ import * as stg from "./stg-commands";
 import {
     isStGitSelection,
     nextMarkablePatchId,
+    STGIT_CHANGE_KINDS,
+    StGitChangeKind,
     StGitChangeTotals,
+    StGitConflictStages,
     StGitFileMotion,
     StGitLineCounts,
     StGitNavigation,
@@ -38,29 +41,15 @@ const RENAMEOPTS: readonly string[] = ["--find-renames"];
 interface IndexStageInfo {
     stage: number;
 }
-type DeltaKind = keyof typeof Delta.STATUS_MESSAGE;
-
 export class Delta {
     private indexStageInfo: IndexStageInfo[] = [];
 
-    static readonly STATUS_MESSAGE = {
-        M: "Modified",
-        D: "Deleted",
-        A: "Added",
-        O: "<unknown>",
-        U: "Unresolved",
-        R: "Rename",
-        C: "Copy",
-        T: "FileType",
-        X: "X-Unknown",
-    };
-
     constructor(
-        private readonly srcMode: string,
-        private readonly destMode: string,
+        readonly srcMode: string,
+        readonly destMode: string,
         readonly srcSha: string,
         readonly destSha: string,
-        private readonly status: DeltaKind,
+        private readonly status: StGitChangeKind,
         private readonly score: string,
         readonly path: string,
         readonly destPath: string | undefined,
@@ -83,37 +72,17 @@ export class Delta {
     get newPath(): string {
         return this.destPath ?? this.path;
     }
-    private get stageInfoString() {
+    // Which versions of a conflicted file the index has: the common base (stage 1), ours (stage 2) and theirs (stage 3)
+    get stages(): StGitConflictStages | undefined {
         if (!this.indexStageInfo.length) {
-            return "";
+            return undefined;
         }
-        const m = this.indexStageInfo.reduce((s, e) => s | (1 << (e.stage - 1)), 0);
-        if (m === 3) {
-            return "(deleted by them)";
-        }
-        if (m === 5) {
-            return "(deleted by us)";
-        }
-        if (m === 6) {
-            return "(added by both)";
-        }
-        if (m === 7) {
-            return "";
-        }
-        return `(stage ${m})`;
+        const has = (stage: number) => this.indexStageInfo.some((info) => info.stage === stage);
+        return { base: has(1), ours: has(2), theirs: has(3) };
     }
-    private get permissionDelta(): string {
-        const [sMode, dMode] = [this.srcMode, this.destMode];
-        if (this.status !== "U" && sMode !== "100755" && dMode === "100755") {
-            return " +x";
-        } else if (sMode === "100755" && dMode === "100644") {
-            return " -x";
-        }
-        return "";
-    }
-    get statusLabel() {
-        const similarity = this.status === "R" ? ` ${Number(this.score)}%` : "";
-        return `${Delta.STATUS_MESSAGE[this.status]}${similarity}${this.permissionDelta}${this.stageInfoString ? ` ${this.stageInfoString}` : ""}`;
+    // How similar a renamed or copied file is to its source, in percent
+    get similarity(): number | undefined {
+        return this.score ? Number(this.score) : undefined;
     }
     get kind() {
         return this.status;
@@ -150,7 +119,7 @@ export class Delta {
                 s = s.slice(i1 + 1);
             }
             const score = status.slice(1);
-            const kind: DeltaKind = status[0] in Delta.STATUS_MESSAGE ? (status[0] as DeltaKind) : "X";
+            const kind: StGitChangeKind = (STGIT_CHANGE_KINDS as readonly string[]).includes(status[0]) ? (status[0] as StGitChangeKind) : "X";
             entries.push(new Delta(sMode, dMode, srcSha, destSha, kind, score, name, destName));
         }
         return { deltas: entries, numstat: s };
@@ -610,11 +579,12 @@ class StGitDoc {
                 // A collapsed row only shows how many files it has
                 files: (patch.isExpanded ? patch.deltas : []).map((delta) => ({
                     path: delta.path,
-                    name: `${delta.path}${delta.destPath ? ` → ${delta.destPath}` : ""}`,
-                    status: delta.statusLabel,
                     kind: delta.kind,
+                    destination: delta.destPath === undefined ? undefined : { path: delta.destPath, similarity: delta.similarity ?? 0 },
+                    srcMode: delta.srcMode,
+                    destMode: delta.destMode,
+                    stages: delta.stages,
                     highlighted: this.highlightPaths?.has(delta.path) ?? false,
-                    submodule: delta.isSubmodule,
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),

@@ -2,6 +2,7 @@ import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
 import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewState } from "@/stgit-webview";
+import { fileName, fileStatus, isSubmodule } from "./describe";
 import { api } from "./vscode-api";
 
 type Selection = StGitViewState["selected"];
@@ -580,7 +581,7 @@ const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { p
             className={`entry file${file.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
             tabIndex={isSelected ? 0 : -1}
             aria-selected={isSelected}
-            title={`${file.status}: ${file.name}${file.submodule ? " (submodule)" : ""}`}
+            title={`${fileStatus(file)}: ${fileName(file)}${isSubmodule(file) ? " (submodule)" : ""}`}
             onClick={(event) => choose(row, event.currentTarget)}
             onDoubleClick={(event) => {
                 choose(row, event.currentTarget);
@@ -590,8 +591,8 @@ const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { p
             <td />
             <td className="symbol">{file.kind}</td>
             <td className="name">
-                {file.submodule && <span className="tag">submodule</span>}
-                {file.name}
+                {isSubmodule(file) && <span className="tag">submodule</span>}
+                {fileName(file)}
             </td>
             <td />
         </tr>
