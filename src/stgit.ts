@@ -5,7 +5,6 @@
 import * as vscode from "vscode";
 import { commands, window, workspace } from "vscode";
 import { formatUpstream } from "./branch-label";
-import { confirmCommentDiscard } from "./comment-discard";
 import { getStGitConfig } from "./config";
 import { openAndShowDiffDocument, openDiffDocument, refreshDiff } from "./diff-provider";
 import { EditorLayout, addColumnOnRight } from "./editor-layout";
@@ -995,13 +994,13 @@ class StGitDoc {
         await this.closeAllDiffEditors();
         this.focusWindow();
     }
-    private confirmDiscardComment(): Promise<boolean> {
+    private async confirmDiscardComment(): Promise<boolean> {
         const normalize = (text: string) => text.replace(/\r\n/g, "\n");
-        const hasChanges = !!this.editing && normalize(this.editing.editor.text) !== normalize(this.editing.initialBody);
-        return confirmCommentDiscard(hasChanges, async () => {
-            const choice = await window.showWarningMessage("Close the commit message editor? Unsaved changes may be lost.", { modal: true }, "Discard and Close");
-            return choice === "Discard and Close";
-        });
+        if (!this.editing || normalize(this.editing.editor.text) === normalize(this.editing.initialBody)) {
+            return true;
+        }
+        const choice = await window.showWarningMessage("Close the commit message editor? Unsaved changes may be lost.", { modal: true }, "Discard and Close");
+        return choice === "Discard and Close";
     }
     async cancel() {
         if (this.editing?.kind === "create" && !this.editing.editor.text) {
