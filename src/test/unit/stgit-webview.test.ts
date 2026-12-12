@@ -1310,6 +1310,37 @@ suite("StGit webview", () => {
         }
     });
 
+    test("keeps a long branch name on one line and shows all of it in its tooltip", async () => {
+        const webview = await openWebview(undefined);
+        const style = webview.document.createElement("style");
+        style.textContent = readFileSync(path.resolve(__dirname, "../../../out/webview/index.css"), "utf8");
+        webview.document.head.append(style);
+        const branch = "emaus/660-unable-to-change-product-is-visible <-> upstream/*";
+        const state: StGitViewState = {
+            branch,
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [],
+        };
+        try {
+            webview.render(state);
+            await until(() => webview.document.querySelector(".branch")?.textContent === branch);
+            const name = webview.document.querySelector<HTMLElement>(".branch")!;
+            const { whiteSpace, overflow, textOverflow } = webview.dom.window.getComputedStyle(name);
+            assert.deepStrictEqual({ whiteSpace, overflow, textOverflow }, { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" });
+            assert.strictEqual(name.title, branch);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("uses Left and Right to change level and Space to expand or collapse the focused heading", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, messages } = webview;

@@ -361,7 +361,9 @@ const ViewHeader = memo(function ViewHeader({
             <header>
                 {submodule && <div className="submodule">Submodule: {submodule}</div>}
                 <div className="heading">
-                    <div className="branch">{branch}</div>
+                    <div className="branch" title={branch}>
+                        {branch}
+                    </div>
                     <span className={loading ? "loading active" : "loading"} role="status" aria-live="polite" title={loading ? "Running / refreshing..." : undefined}>
                         <span className="spinner" aria-hidden="true" />
                         <span className="visually-hidden">{loading ? "Running / refreshing..." : ""}</span>

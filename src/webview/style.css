@@ -29,7 +29,9 @@ header {
     min-width: 0;
     font-size: 1em;
     font-weight: 600;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .submodule {
     color: var(--vscode-terminal-ansiCyan, var(--vscode-charts-blue));
