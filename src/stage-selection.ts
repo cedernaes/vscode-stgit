@@ -1,7 +1,3 @@
-export function nextStagedFileLine(workTreeLine: number, fileIndex: number, fileCount: number): number | undefined {
-    return fileIndex + 1 < fileCount ? workTreeLine + fileIndex + 2 : undefined;
-}
-
 export function remainingIndexFileLine(indexLine: number, fileIndex: number, fileCount: number): number {
     if (fileIndex > 0) {
         return indexLine + fileIndex;
