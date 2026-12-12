@@ -6,8 +6,9 @@ import * as path from "path";
 import * as vscode from "vscode";
 import { messageScheme } from "../../message-editor";
 
+// Up to 20 seconds: the webview of the StGit pane can take that long to load on a busy machine
 async function until(what: string, condition: () => boolean) {
-    for (let attempt = 0; attempt < 100; attempt++) {
+    for (let attempt = 0; attempt < 400; attempt++) {
         if (condition()) {
             return;
         }
