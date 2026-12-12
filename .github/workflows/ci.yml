@@ -72,12 +72,32 @@ jobs:
 
             - run: npm run compile
 
+            - name: Name the cache of the StGit ${{ matrix.stgit.version }} build
+              # The build links to the system's libraries, so a new Ubuntu release builds it again.
+              id: stgit-cache-key
+              if: ${{ !endsWith(matrix.stgit.file, '.deb') }}
+              env:
+                  VERSION: ${{ matrix.stgit.version }}
+              run: |
+                  os="$(. /etc/os-release && echo "$ID-$VERSION_ID")"
+                  echo "key=stgit-$VERSION-$os-$RUNNER_ARCH" >> "$GITHUB_OUTPUT"
+
+            - name: Cache the StGit ${{ matrix.stgit.version }} build
+              # Building StGit takes minutes.
+              id: stgit-cache
+              if: ${{ !endsWith(matrix.stgit.file, '.deb') }}
+              uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: ${{ runner.temp }}/stgit-${{ matrix.stgit.version }}/target/release/stg
+                  key: ${{ steps.stgit-cache-key.outputs.key }}
+
             - name: Install StGit ${{ matrix.stgit.version }}
               # The integration tests run stg. Distributions ship old releases, so take one from upstream.
               env:
                   VERSION: ${{ matrix.stgit.version }}
                   FILE: ${{ matrix.stgit.file }}
                   SHA256: ${{ matrix.stgit.sha256 }}
+                  CACHE_HIT: ${{ steps.stgit-cache.outputs.cache-hit }}
               run: |
                   cd "$RUNNER_TEMP"
                   curl -fsSLO "https://github.com/stacked-git/stgit/releases/download/v$VERSION/$FILE"
@@ -85,9 +105,11 @@ jobs:
                   if [[ $FILE == *.deb ]]; then
                       sudo apt-get install -y "./$FILE"
                   else
-                      sudo apt-get install -y libssl-dev pkg-config
-                      tar -xzf "$FILE"
-                      cargo build --release --locked --manifest-path "stgit-$VERSION/Cargo.toml"
+                      if [[ $CACHE_HIT != true ]]; then
+                          sudo apt-get install -y libssl-dev pkg-config
+                          tar -xzf "$FILE"
+                          cargo build --release --locked --manifest-path "stgit-$VERSION/Cargo.toml"
+                      fi
                       sudo install "stgit-$VERSION/target/release/stg" /usr/local/bin/stg
                   fi
                   stg --version
