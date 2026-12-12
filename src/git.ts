@@ -5,6 +5,7 @@
 import * as os from "os";
 import { log } from "./extension";
 import { RepositoryInfo } from "./repo";
+import { parseStGitVersion } from "./stgit-version";
 import { run, runCommand } from "./util";
 
 export async function isUnmerged(path: string) {
@@ -64,16 +65,7 @@ let stgVersionGetter: Promise<string | null> | null = null;
 export function getStGitVersion(opts?: { forceRefresh?: boolean }): Promise<string | null> {
     async function getter(): Promise<string> {
         // It is read when the extension starts, before a repository is selected, and works in any directory
-        const result = await run("stg", ["version", "-s"], { cwd: os.homedir() });
-        for (const s of result.split("\n")) {
-            if (s.startsWith("Stacked Git ")) {
-                return s.split("\n")[0].replace("Stacked Git ", "").trim();
-            }
-            if (s.startsWith("stg ")) {
-                return s.replace("stg ", "").trim();
-            }
-        }
-        return "";
+        return parseStGitVersion(await run("stg", ["version", "-s"], { cwd: os.homedir() }));
     }
     if (!stgVersionGetter || opts?.forceRefresh) {
         stgVersionGetter = getter();
