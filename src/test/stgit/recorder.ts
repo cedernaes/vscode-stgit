@@ -1,7 +1,8 @@
 import * as commands from "../../stg-commands";
 
-// The command lines the tests ran, each as its function and the options it was given
-export const ran = new Set<string>();
+// The command lines the tests ran, each as its function and the options it was given. Each test file is bundled with
+// a copy of this module of its own, so they are kept on the process, for every-command-line.test.ts to see all of them.
+export const ran: Set<string> = ((globalThis as { stgCommandLinesRan?: Set<string> }).stgCommandLinesRan ??= new Set());
 
 // A command line as it is recorded: `refresh` without options, `refresh({ index, patch })` with both
 export function variant(name: string, options: object = {}): string {

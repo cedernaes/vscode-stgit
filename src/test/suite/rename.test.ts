@@ -9,8 +9,11 @@ import { DiffProvider } from "../../diff-provider";
 import { RepositoryInfo } from "../../repo";
 import { RepoReader } from "../../repo-reader";
 import { run, runCommand } from "../../util";
+import { useStGitConfig } from "./stgit-config";
 
 suite("Git diffs", () => {
+    useStGitConfig();
+
     test("Displays renames with Git similarity scores", () => {
         const changes = Delta.fromDiff(":100644 100644 abc123 def456 R091\0old.txt\0new.txt\0");
         assert.strictEqual(changes.length, 1);
