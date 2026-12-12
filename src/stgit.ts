@@ -1586,11 +1586,9 @@ class StGitDoc {
         const change = this.curChange;
         if (patch?.kind === "I") {
             if (change) {
-                log(["git", "restore", "-WS", "--", change.path].join(" "));
                 await run("git", ["restore", "-WS", "--", change.path]);
             } else {
                 const files = patch.deltas.map((d) => d.path);
-                log(["git", "restore", "-WS", "--", ...files].join(" '"));
                 await run("git", ["restore", "-WS", "--", ...files]);
             }
         } else if (patch?.kind === "W") {
