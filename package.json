@@ -87,16 +87,6 @@
             }
         },
         "menus": {
-            "comments/comment/context": [
-                {
-                    "command": "stgit.commentCreatePatch",
-                    "when": "comment == stgit"
-                },
-                {
-                    "command": "stgit.completePatchEdit",
-                    "when": "comment == stgit-edit"
-                }
-            ],
             "editor/title": [
                 {
                     "command": "stgit.submitComment",
