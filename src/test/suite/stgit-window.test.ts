@@ -215,4 +215,25 @@ suite("The StGit window", function () {
             run("git", "branch", "-q", "-D", "lines", "other");
         }
     });
+
+    test("opens a file as a patch has it", async () => {
+        run("stg", "new", "-m", "In a patch", "in-a-patch");
+        try {
+            await fs.writeFile(path.join(dir, "file.txt"), "in the patch\n");
+            run("stg", "refresh");
+            await fs.writeFile(path.join(dir, "file.txt"), "in the work tree\n");
+            await moveCursor({ patchId: "P:in-a-patch" });
+            await vscode.commands.executeCommand("stgit.toggleExpand");
+            await moveCursor({ patchId: "P:in-a-patch", path: "file.txt" });
+            await vscode.commands.executeCommand("stgit.openFileInPatch");
+            await until("the file opens", () => vscode.window.activeTextEditor?.document.uri.scheme === "stgit-blob");
+            const document = vscode.window.activeTextEditor!.document;
+            assert.strictEqual(document.getText(), "in the patch\n");
+            assert.strictEqual(path.basename(document.uri.path), "file.txt");
+            await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
+        } finally {
+            run("git", "reset", "-q", "--hard");
+            run("stg", "delete", "--", "in-a-patch");
+        }
+    });
 });

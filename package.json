@@ -179,6 +179,11 @@
                 "title": "Open VSCode Diff Editor"
             },
             {
+                "command": "stgit.openFileInPatch",
+                "category": "StGit",
+                "title": "Open File as in Patch"
+            },
+            {
                 "command": "stgit.showDiff",
                 "category": "StGit",
                 "title": "Show Diff"
@@ -494,6 +499,11 @@
             {
                 "key": "f",
                 "command": "stgit.highlightFile",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "o",
+                "command": "stgit.openFileInPatch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

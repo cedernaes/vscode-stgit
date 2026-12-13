@@ -1077,6 +1077,25 @@ class StGitDoc {
             await vscode.commands.executeCommand("vscode.diff", srcUri, dstUri, `Diff ${delta.path}`, opts);
         }
     }
+    // A read-only copy of the file at the cursor as the patch, history commit or index has it. The work tree's is the
+    // file itself.
+    async openFileInPatch() {
+        const patch = this.curPatch;
+        const delta = this.curChange;
+        if (!patch || !delta || delta.isSubmodule) {
+            return;
+        }
+        if (patch.kind === "W") {
+            await this.toggleExpand();
+            return;
+        }
+        if (delta.deleted) {
+            info(`${delta.path} is deleted there`);
+            return;
+        }
+        const uri = vscode.Uri.from({ scheme: "stgit-blob", path: `/${delta.newPath}`, fragment: delta.destSha });
+        await window.showTextDocument(await workspace.openTextDocument(uri), { viewColumn: await this.diffViewColumn(), preview: true });
+    }
     private async selectMergeDiffMode(delta: Delta): Promise<string | null> {
         if (!delta.conflict) {
             return "";
@@ -1812,6 +1831,7 @@ class StGitMode {
             cmd("highlightFile", () => this.stgit?.highlightFile()),
             cmd("cancelHighlighting", () => this.stgit?.cancelHighlighting()),
             cmd("openDiffEditor", () => this.stgit?.openDiffEditor()),
+            cmd("openFileInPatch", () => this.stgit?.openFileInPatch()),
             cmd("showDiff", () => this.stgit?.showDiff()),
             cmd("openDiff", () => this.stgit?.openDiff()),
             cmd("toggleReviewMode", () => this.stgit?.toggleReviewMode()),
