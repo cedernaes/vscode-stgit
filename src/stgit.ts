@@ -268,20 +268,23 @@ export class WorkTree extends Patch {
     constructor(
         reader: RepoReader,
         readonly unknownFilesVisible: boolean,
+        readonly ignoredFilesVisible = false,
     ) {
         super(reader, "", "", "W", false);
         this.expanded = "kept";
     }
     private async fetchUnknownFiles(): Promise<string> {
-        if (!this.unknownFilesVisible) {
-            return "";
-        }
-        const unknownFiles = await this.reader.run("git", ["ls-files", "--exclude-standard", "-o", "-z"]);
-        return unknownFiles
-            .split("\0")
-            .filter((name) => name)
-            .map((name) => ":000000 000000" + " 0000000000000000000000000000000000000000" + " 0000000000000000000000000000000000000000" + ` O\0${name}\0`)
-            .join("");
+        const [unknownFiles, ignoredFiles] = await Promise.all([
+            this.unknownFilesVisible ? this.reader.run("git", ["ls-files", "--exclude-standard", "-o", "-z"]) : "",
+            // A folder that is ignored as a whole is one entry, with a `/` at the end: it can have very many files
+            this.ignoredFilesVisible ? this.reader.run("git", ["ls-files", "--exclude-standard", "-o", "-i", "--directory", "-z"]) : "",
+        ]);
+        const entries = (files: string, kind: "O" | "I") =>
+            files
+                .split("\0")
+                .filter((name) => name)
+                .map((name) => ":000000 000000" + " 0000000000000000000000000000000000000000" + " 0000000000000000000000000000000000000000" + ` ${kind}\0${name}\0`);
+        return [...entries(unknownFiles, "O"), ...entries(ignoredFiles, "I")].join("");
     }
     protected async doFetchDetails(): Promise<void> {
         const [tracked, untracked] = await Promise.all([this.reader.readDiff(["diff", "--raw", "--numstat", "--no-renames", "-z"]), this.fetchUnknownFiles()]);
@@ -406,6 +409,7 @@ class StGitDoc {
     private disposed = false;
     private unknownFilesVisible = false;
     private patchNamesVisible = false;
+    private ignoredFilesVisible = false;
     private monitor: StGitStateMonitor;
     private displayLoads: RepoDisplayLoads;
 
@@ -474,7 +478,7 @@ class StGitDoc {
             },
         );
         this.index = new Index(this.reader);
-        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible);
+        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible, this.ignoredFilesVisible);
         this.configListener = getStGitConfig().onDidChangeConfiguration(() => this.updateConfiguration({ reload: true }));
         this.updateConfiguration({ reload: false });
         this.setupSubmoduleContext(repo);
@@ -587,6 +591,7 @@ class StGitDoc {
                 title: patch.title,
                 longMessage: patch.longMessage,
                 untracked: patch instanceof WorkTree ? patch.unknownFilesVisible : undefined,
+                ignored: patch instanceof WorkTree ? patch.ignoredFilesVisible : undefined,
                 ...(patch.kind === "+" || patch.kind === "-" ? { name: patch.label } : {}),
                 expanded: patch.isExpanded,
                 marked: patch.marked,
@@ -604,13 +609,14 @@ class StGitDoc {
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
-            view: { unknownFiles: this.unknownFilesVisible, patchNames: this.patchNamesVisible },
+            view: { unknownFiles: this.unknownFilesVisible, patchNames: this.patchNamesVisible, ignoredFiles: this.ignoredFilesVisible },
         };
     }
     private updateConfiguration(opt: { reload: boolean }) {
         const config = getStGitConfig();
         this.unknownFilesVisible = config.showUnknownFiles;
         this.patchNamesVisible = config.showPatchNames;
+        this.ignoredFilesVisible = config.showIgnoredFiles;
         if (opt.reload) {
             this.reload();
         }
@@ -644,7 +650,7 @@ class StGitDoc {
         this.applied = [];
         this.popped = [];
         this.index = new Index(this.reader);
-        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible);
+        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible, this.ignoredFilesVisible);
         this.changesLoadFailed = undefined;
         this.selectedRow = { patchId: this.index.rowId };
         this.baseSha = null;
@@ -755,7 +761,7 @@ class StGitDoc {
         void this.displayLoads.loadChanges(
             async (reader) => {
                 const index = new Index(reader);
-                const workTree = new WorkTree(reader, this.unknownFilesVisible);
+                const workTree = new WorkTree(reader, this.unknownFilesVisible, this.ignoredFilesVisible);
                 await Promise.all([index.fetchDetails(), workTree.fetchDetails()]);
                 return { index, workTree };
             },
@@ -1551,6 +1557,11 @@ class StGitDoc {
             if (!uri) {
                 return;
             }
+            if (delta.newPath.endsWith("/")) {
+                // A folder of ignored files, which can't be opened as a document
+                await commands.executeCommand("revealInExplorer", uri);
+                return;
+            }
             const doc = await workspace.openTextDocument(uri);
             if (doc) {
                 await window.showTextDocument(doc, {
@@ -1611,7 +1622,8 @@ class StGitDoc {
                 if (change.deleted) {
                     await run("git", ["rm", "--", change.path]);
                 } else {
-                    await run("git", ["add", "--", change.path, ...(change.destPath ? [change.destPath] : [])]);
+                    // An ignored file is only added when forced
+                    await run("git", ["add", ...(change.kind === "I" ? ["--force"] : []), "--", change.path, ...(change.destPath ? [change.destPath] : [])]);
                 }
                 this.navigate({ patchId: patch.rowId, path: patch.deltas[patch.deltas.indexOf(change) + 1]?.path }, selectionVersion);
             } else {
@@ -1661,7 +1673,7 @@ class StGitDoc {
             }
             await run("git", ["restore", "-WS", "--", ...files]);
         } else if (patch?.kind === "W") {
-            if (change?.kind === "O") {
+            if (change?.kind === "O" || change?.kind === "I") {
                 // Git has no copy of an untracked file, but the trash does
                 const uri = this.repo.getPathUri(change.path);
                 const answer = await window.showWarningMessage(`Move ${change.path} to the trash?`, { modal: true, detail: "Git doesn't track it." }, "Move to Trash");
@@ -1693,8 +1705,8 @@ class StGitDoc {
                     await run("git", ["restore", "--", change.path]);
                 }
             } else {
-                // Untracked files are left alone, as `git restore` would refuse them all
-                const files = patch.deltas.filter((d) => d.kind !== "O").map((d) => d.path);
+                // Untracked and ignored files are left alone, as `git restore` would refuse them all
+                const files = patch.deltas.filter((d) => d.kind !== "O" && d.kind !== "I").map((d) => d.path);
                 if (!files.length || !(await confirmRevert(`Revert all changes in the work tree, to ${files.length === 1 ? "1 file" : `${files.length} files`}?`))) {
                     return;
                 }
@@ -1830,6 +1842,10 @@ class StGitDoc {
         this.patchNamesVisible = !this.patchNamesVisible;
         this.notifyDirty();
     }
+    toggleShowingIgnoredFiles() {
+        this.ignoredFilesVisible = !this.ignoredFilesVisible;
+        this.reloadIndexAndWorkTree();
+    }
     toggleShowingUnknownFiles() {
         this.unknownFilesVisible = !this.unknownFilesVisible;
         this.reloadIndexAndWorkTree();
@@ -1919,6 +1935,7 @@ class StGitMode {
             cmd("toggleChanges", () => this.stgit?.toggleChanges()),
             cmd("toggleShowingUnknown", () => this.stgit?.toggleShowingUnknownFiles()),
             cmd("toggleShowingPatchNames", () => this.stgit?.toggleShowingPatchNames()),
+            cmd("toggleShowingIgnored", () => this.stgit?.toggleShowingIgnoredFiles()),
             cmd("createPatch", () => this.stgit?.createPatch()),
             cmd("newPatch", () => this.stgit?.newPatch()),
             cmd("pushOrPopPatches", () => this.stgit?.pushOrPopPatches()),

@@ -14,7 +14,7 @@ type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation |
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: StGitWebviewCommand) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
-const defaultView: StGitViewOptions = { unknownFiles: false, patchNames: false };
+const defaultView: StGitViewOptions = { unknownFiles: false, patchNames: false, ignoredFiles: false };
 // The counts reach their cells through a context, so that new counts redraw those cells and nothing else
 const FileCounts = createContext(noFileCounts);
 
@@ -439,6 +439,7 @@ const ViewHeader = memo(function ViewHeader({
 const viewOptions: { option: keyof StGitViewOptions; label: string; keys: string; command: StGitWebviewCommand }[] = [
     { option: "unknownFiles", label: "Unknown files", keys: "t u", command: "stgit.toggleShowingUnknown" },
     { option: "patchNames", label: "Patch names", keys: "t n", command: "stgit.toggleShowingPatchNames" },
+    { option: "ignoredFiles", label: "Ignored files", keys: "t i", command: "stgit.toggleShowingIgnored" },
 ];
 
 // A menu of the view options, which stays open while they are toggled, and closes when the focus leaves it
@@ -550,6 +551,7 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.title === next.title &&
         previous.longMessage === next.longMessage &&
         previous.untracked === next.untracked &&
+        previous.ignored === next.ignored &&
         previous.name === next.name &&
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&

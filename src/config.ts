@@ -14,6 +14,7 @@ class StGitConfig {
     stgitExecutable = "stg";
     showUnknownFiles = false;
     showPatchNames = false;
+    showIgnoredFiles = false;
     openLocation: "current" | "group1" | "group2" | "group3" | "group4" | "group5" | "group6" | "group7" | "group8" | "group9" | "beside" | "leftmost" | "rightmost" = "rightmost";
 
     private readonly configChanged = new vscode.EventEmitter<void>();
@@ -46,6 +47,7 @@ class StGitConfig {
         this.stgitExecutable = config.get("stgitExecutable") ?? "stg";
         this.showUnknownFiles = config.get("showUnknownFiles", false);
         this.showPatchNames = config.get("showPatchNames", false);
+        this.showIgnoredFiles = config.get("showIgnoredFiles", false);
         this.openLocation = config.get("openLocation", "rightmost");
     }
 

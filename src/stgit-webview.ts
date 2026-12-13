@@ -11,7 +11,7 @@ export interface StGitChangeTotals extends StGitLineCounts {
 }
 
 // The status letters of `git diff --raw`, O for an untracked file and X for any other
-export const STGIT_CHANGE_KINDS = ["M", "D", "A", "O", "U", "R", "C", "T", "X"] as const;
+export const STGIT_CHANGE_KINDS = ["M", "D", "A", "O", "I", "U", "R", "C", "T", "X"] as const;
 export type StGitChangeKind = (typeof STGIT_CHANGE_KINDS)[number];
 
 export interface StGitConflictStages {
@@ -46,6 +46,8 @@ export interface StGitViewRow {
     longMessage?: boolean;
     // The Work Tree also lists untracked files
     untracked?: boolean;
+    // The Work Tree also lists ignored files
+    ignored?: boolean;
     // The name of a patch
     name?: string;
     expanded: boolean;
@@ -76,6 +78,7 @@ export interface StGitViewState {
 export interface StGitViewOptions {
     unknownFiles: boolean;
     patchNames: boolean;
+    ignoredFiles: boolean;
 }
 
 export interface StGitNavigation {
@@ -100,6 +103,7 @@ export const STGIT_WEBVIEW_COMMANDS = [
     "stgit.repair",
     "stgit.toggleShowingUnknown",
     "stgit.toggleShowingPatchNames",
+    "stgit.toggleShowingIgnored",
 ] as const;
 export type StGitWebviewCommand = (typeof STGIT_WEBVIEW_COMMANDS)[number];
 

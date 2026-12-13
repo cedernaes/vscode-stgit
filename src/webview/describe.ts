@@ -7,8 +7,10 @@ export function rowDescription(row: StGitViewRow): string {
     switch (row.kind) {
         case "I":
             return "Index";
-        case "W":
-            return row.untracked ? "Work Tree [+untracked]" : "Work Tree";
+        case "W": {
+            const also = [...(row.untracked ? ["+untracked"] : []), ...(row.ignored ? ["+ignored"] : [])];
+            return also.length ? `Work Tree [${also.join(" ")}]` : "Work Tree";
+        }
         default:
             return row.longMessage ? `${row.title} […]` : row.title;
     }
@@ -24,6 +26,7 @@ const changeKinds: Record<StGitChangeKind, string> = {
     D: "Deleted",
     A: "Added",
     O: "<unknown>",
+    I: "Ignored",
     U: "Unresolved",
     R: "Rename",
     C: "Copy",

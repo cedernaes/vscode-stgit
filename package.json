@@ -44,6 +44,12 @@
                     "description": "Show the name of each patch in the StGit window, before its description. Note: this setting is the startup default; `t n` toggles it.",
                     "order": 1
                 },
+                "stgit.showIgnoredFiles": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Show the files that Git ignores in the Work Tree of the StGit window. Note: this setting is the startup default; `t i` toggles it.",
+                    "order": 1
+                },
                 "stgit.stgitExecutable": {
                     "type": "string",
                     "default": "stg",
@@ -248,6 +254,11 @@
                 "command": "stgit.toggleShowingPatchNames",
                 "category": "StGit",
                 "title": "Toggle Showing Patch Names"
+            },
+            {
+                "command": "stgit.toggleShowingIgnored",
+                "category": "StGit",
+                "title": "Toggle Showing Ignored Files"
             },
             {
                 "command": "stgit.repair",
@@ -675,6 +686,11 @@
             {
                 "key": "t n",
                 "command": "stgit.toggleShowingPatchNames",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "t i",
+                "command": "stgit.toggleShowingIgnored",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

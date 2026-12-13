@@ -295,6 +295,9 @@ tr.highlighted:not(.selected) {
 .file[data-kind="T"] .symbol {
     color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-terminal-ansiBrightYellow));
 }
+.file[data-kind="I"] .symbol {
+    color: var(--vscode-gitDecoration-ignoredResourceForeground, var(--vscode-descriptionForeground));
+}
 .file[data-kind="X"] .symbol {
     color: var(--vscode-editorWarning-foreground, var(--vscode-terminal-ansiBrightYellow));
 }

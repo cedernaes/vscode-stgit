@@ -408,4 +408,32 @@ suite("The StGit window", function () {
             run("stg", "delete", "--", "a-patch");
         }
     });
+
+    test("lists ignored files while they are shown, and stages one with i", async () => {
+        await fs.writeFile(path.join(dir, ".gitignore"), "*.log\nbuild/\n");
+        await fs.writeFile(path.join(dir, "debug.log"), "ignored\n");
+        await fs.mkdir(path.join(dir, "build"));
+        await fs.writeFile(path.join(dir, "build", "output.txt"), "ignored\n");
+        const ignored = () =>
+            view()
+                ?.rows.find((row) => row.id === "W:")
+                ?.files.filter((file) => file.kind === "I")
+                .map((file) => file.path);
+        try {
+            await moveCursor({ patchId: "W:" });
+            assert.deepStrictEqual(ignored(), []);
+            await vscode.commands.executeCommand("stgit.toggleShowingIgnored");
+            await moveCursor({ patchId: "W:", path: "debug.log" });
+            assert.deepStrictEqual(ignored(), ["build/", "debug.log"]);
+            await vscode.commands.executeCommand("stgit.toggleChanges");
+            assert.strictEqual(run("git", "diff", "--cached", "--name-only").trim(), "debug.log");
+        } finally {
+            if (view()?.view?.ignoredFiles) {
+                await vscode.commands.executeCommand("stgit.toggleShowingIgnored");
+            }
+            run("git", "reset", "-q");
+            await fs.rm(path.join(dir, "debug.log"));
+            await fs.rm(path.join(dir, "build"), { recursive: true });
+        }
+    });
 });

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press `!` to run a StGit command, or `Ctrl+U !` for a Git command. The command starts with the names of the marked patches, or of the patch at the cursor (for Git, their commit IDs). Its output is in the "StGit Command" output.
 - A View menu (the eye button in the header of the StGit window) lists what the window can show, checked if it does, with the keys that toggle each.
 - Press `t n`, or use the View menu, to show the name of each patch before its description. The `stgit.showPatchNames` setting shows them from the start.
+- Press `t i`, or use the View menu, to list the files that Git ignores in the Work Tree. A folder that is ignored as a whole is one row. Press `i` on an ignored file to stage it anyway. The `stgit.showIgnoredFiles` setting lists them from the start.
 
 ### Changed
 

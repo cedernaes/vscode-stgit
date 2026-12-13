@@ -15,7 +15,8 @@ import {
     stgitWebviewDevServerHtml,
     stgitWebviewHtml,
 } from "@/stgit-webview";
-import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewState, StGitWebviewMessage, StGitWebviewState } from "@/stgit-webview";
+import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewRow, StGitViewState, StGitWebviewMessage, StGitWebviewState } from "@/stgit-webview";
+import { fileStatus, rowDescription } from "@/webview/describe";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -1008,7 +1009,7 @@ suite("StGit webview", () => {
         const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
         const shortcuts: { key: string; command: string }[] = manifest.contributes.keybindings;
         const keys = Object.fromEntries(shortcuts.filter((binding) => binding.key.startsWith("t")).map((binding) => [binding.key, binding.command]));
-        assert.deepStrictEqual(keys, { "t u": "stgit.toggleShowingUnknown", "t n": "stgit.toggleShowingPatchNames" });
+        assert.deepStrictEqual(keys, { "t u": "stgit.toggleShowingUnknown", "t n": "stgit.toggleShowingPatchNames", "t i": "stgit.toggleShowingIgnored" });
     });
 
     test("Escape cancels the webview composer without invoking patch actions", () => {
@@ -1511,7 +1512,7 @@ suite("StGit webview", () => {
                 review: null,
                 fileCounts: {},
                 rows: [],
-                view: { unknownFiles: true, patchNames: false },
+                view: { unknownFiles: true, patchNames: false, ignoredFiles: false },
             });
             await until(() => !!button());
             assert.strictEqual(menu(), null);
@@ -1524,6 +1525,7 @@ suite("StGit webview", () => {
                 [
                     ["Unknown files", "t u", "true"],
                     ["Patch names", "t n", "false"],
+                    ["Ignored files", "t i", "false"],
                 ],
             );
             await until(() => document.activeElement === items[0]);
@@ -1558,7 +1560,7 @@ suite("StGit webview", () => {
                 { ...row, id: "P:a-patch", kind: "+", status: ">", title: "A patch", name: "a-patch" },
                 { ...row, id: "W:", kind: "W", title: "" },
             ],
-            view: { unknownFiles: false, patchNames },
+            view: { unknownFiles: false, patchNames, ignoredFiles: false },
         });
         const names = () => [...document.querySelectorAll(".patch-name")].map((name) => [name.closest("tr")?.dataset.patchId, name.textContent, name.getAttribute("title")]);
         try {
@@ -1574,6 +1576,15 @@ suite("StGit webview", () => {
         } finally {
             webview.dom.window.close();
         }
+    });
+
+    test("says which files the Work Tree lists besides the changed ones, and calls an ignored file ignored", () => {
+        const workTree: StGitViewRow = { id: "W:", kind: "W", title: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        assert.strictEqual(rowDescription({ ...workTree }), "Work Tree");
+        assert.strictEqual(rowDescription({ ...workTree, untracked: true }), "Work Tree [+untracked]");
+        assert.strictEqual(rowDescription({ ...workTree, ignored: true }), "Work Tree [+ignored]");
+        assert.strictEqual(rowDescription({ ...workTree, untracked: true, ignored: true }), "Work Tree [+untracked +ignored]");
+        assert.strictEqual(fileStatus({ path: "build/", kind: "I", srcMode: "000000", destMode: "000000", highlighted: false }), "Ignored");
     });
 
     test("describes each changed file from what Git reports about it", async () => {
