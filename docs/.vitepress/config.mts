@@ -1,0 +1,53 @@
+// The user guide. `npm run compile`, with compile:docs, builds it into out/guide, and `npm run docs:dev` serves it with
+// hot reload while it is written.
+import { defineConfig } from "vitepress";
+
+// The panel asks for the theme of VS Code, light or dark, with ?appearance= in the address of the page. This runs
+// before VitePress reads the theme from the same place in local storage.
+const appearanceScript = `(() => {
+    const appearance = new URLSearchParams(location.search).get("appearance");
+    if (appearance === "light" || appearance === "dark") {
+        localStorage.setItem("vitepress-theme-appearance", appearance);
+    }
+})();`;
+
+export default defineConfig({
+    title: "StGit Revived",
+    description: "A guide to the StGit extension for VS Code",
+    // Relative to this folder's parent, docs/
+    outDir: "../out/guide",
+    cacheDir: "../out/guide-cache",
+    head: [["script", {}, appearanceScript]],
+    themeConfig: {
+        nav: [
+            { text: "Guide", link: "/" },
+            { text: "Keys", link: "/reference/keys" },
+            { text: "Settings", link: "/reference/settings" },
+        ],
+        sidebar: [
+            {
+                text: "Guide",
+                items: [
+                    { text: "Introduction", link: "/" },
+                    { text: "The StGit window", link: "/guide/stgit-window" },
+                    { text: "Patches", link: "/guide/patches" },
+                    { text: "The Index and Work Tree", link: "/guide/changes" },
+                    { text: "Diffs", link: "/guide/diffs" },
+                    { text: "Branches and remotes", link: "/guide/branches" },
+                    { text: "History and undo", link: "/guide/history" },
+                    { text: "Review mode", link: "/guide/review-mode" },
+                    { text: "Running commands", link: "/guide/commands" },
+                ],
+            },
+            {
+                text: "Reference",
+                items: [
+                    { text: "Keys", link: "/reference/keys" },
+                    { text: "Settings", link: "/reference/settings" },
+                ],
+            },
+        ],
+        search: { provider: "local" },
+        outline: { level: [2, 3] },
+    },
+});

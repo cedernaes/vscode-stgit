@@ -843,10 +843,12 @@
     },
     "scripts": {
         "vscode:prepublish": "npm run compile",
-        "compile": "tsc -p ./ && npm run compile:extension && npm run compile:tools && npm run compile:webview",
+        "compile": "tsc -p ./ && npm run compile:extension && npm run compile:tools && npm run compile:webview && npm run compile:docs",
         "compile:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --keep-names --sourcemap --outfile=out/extension.js",
         "compile:tools": "esbuild \"src/test/**/*.ts\" src/release.ts \"src/docs/screenshot/*.ts\" --bundle --platform=node --format=cjs --target=node20 --packages=external --sourcemap --outbase=src --outdir=out",
         "compile:webview": "tsc --noEmit -p tsconfig.webview.json && esbuild src/webview/index.tsx --bundle --platform=browser --format=iife --jsx=automatic --minify --target=es2020 --outdir=out/webview",
+        "compile:docs": "vitepress build docs",
+        "docs:dev": "vitepress dev docs --port 5181 --strictPort",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\" \"npm run compile:extension -- --watch\" \"npm run compile:tools -- --watch\"",
@@ -888,6 +890,7 @@
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript-eslint": "^8.74.0",
         "vite": "^8.4.2",
+        "vitepress": "^2.0.0-alpha.21",
         "vscode-tmgrammar-test": "^0.1.3"
     },
     "overrides": {
