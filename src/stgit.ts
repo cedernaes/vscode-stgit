@@ -255,7 +255,8 @@ export function hasMoreLines(commitMessage: string): boolean {
 
 export class StGitPatch extends Patch {
     static fromSeries(entry: SeriesEntry, commitMessage: string, reader: RepoReader): Patch {
-        const kind = entry.status === "-" ? "-" : "+";
+        // StGit applies no hidden patch, so it is listed with the unapplied ones
+        const kind = entry.status === "+" || entry.status === ">" ? "+" : "-";
         const patch = new this(reader, entry.description, entry.name, kind, entry.empty, hasMoreLines(commitMessage), entry.status);
         patch.sha = entry.sha;
         return patch;

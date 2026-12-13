@@ -45,6 +45,19 @@ suite("Extension Test Suite", () => {
         assert.strictEqual(new WorkTree(reader, false).rowId, "W:");
     });
 
+    test("Lists hidden patches with the unapplied patches", () => {
+        const reader = new RepoReader(
+            { topLevelDir: "/repo" },
+            {
+                run: async () => "",
+                runCommand: async () => ({ stdout: "", stderr: "", ecode: 0 }),
+            },
+        );
+        const hidden = patchFromSeries(` ! ${"a".repeat(40)} hidden-patch # Hidden patch`, "Hidden patch\n", reader);
+        assert.strictEqual(hidden.kind, "-");
+        assert.strictEqual(hidden.seriesStatus, "!");
+    });
+
     test("Shares cached files across reloaded patch and history rows using the listed commit SHA", async () => {
         const calls: string[][] = [];
         const reader = new RepoReader(
