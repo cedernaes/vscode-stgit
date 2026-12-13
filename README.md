@@ -24,6 +24,8 @@ While the StGit window is open, it follows the repository of the active file, in
 > command. In the `StGit` window, press `h` to list all available StGit
 > operations.
 
+The [user guide](docs/index.md) explains each feature and its keys.
+
 ### Keyboard Navigation
 
 | Key                                             | Action                                                                                                                                       |
