@@ -538,6 +538,13 @@ class StGitDoc {
         }
     }
 
+    // Moves the cursor as the web view does when a row is clicked, for the integration tests
+    moveCursor(selection: StGitViewState["selected"]) {
+        this.selectRow(selection, ++this.selectionVersion);
+        this.navigate(selection, this.selectionVersion);
+        this.notifyDirty();
+    }
+
     get viewState(): StGitViewState {
         const reviewingChanges = this.selectedRow.patchId === this.index.rowId || this.selectedRow.patchId === this.workTree.rowId;
         return {
@@ -1937,6 +1944,12 @@ class StGitMode {
 export function registerStGitMode(context: vscode.ExtensionContext) {
     StGitMode.instance = new StGitMode(context);
 }
+
+// What the integration tests see of the StGit window: what it shows, and its cursor, which they move
+export const stgitWindow = {
+    viewState: (): StGitViewState | null => StGitMode.instance?.stgit?.viewState ?? null,
+    moveCursor: (selection: StGitViewState["selected"]) => StGitMode.instance?.stgit?.moveCursor(selection),
+};
 
 export function reloadIndexAndWorkTree() {
     StGitMode.instance?.stgit?.reloadIndexAndWorkTree();

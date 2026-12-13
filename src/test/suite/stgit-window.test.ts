@@ -1,0 +1,80 @@
+import * as assert from "assert";
+import { execFileSync } from "child_process";
+import * as fs from "fs/promises";
+import * as os from "os";
+import * as path from "path";
+import * as vscode from "vscode";
+import type { TestApi } from "@/extension";
+import type { StGitViewState } from "@/stgit-webview";
+
+type Selection = StGitViewState["selected"];
+
+// Up to 20 seconds: the webview of the StGit pane can take that long to load on a busy machine
+async function until(what: string, condition: () => boolean) {
+    for (let attempt = 0; attempt < 400; attempt++) {
+        if (condition()) {
+            return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.fail(`timed out waiting until ${what}`);
+}
+
+const allTabs = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs);
+
+// What the StGit window does to a repository of its own, with the commands its keys run
+suite("The StGit window", function () {
+    this.timeout(30000);
+    let dir: string;
+    let api: TestApi;
+    // Errors include what was printed to stderr, so keep it out of the test output
+    const run = (command: string, ...args: string[]) => execFileSync(command, args, { cwd: dir, encoding: "utf8", stdio: "pipe" });
+    const view = () => api.stgitWindow.viewState();
+
+    // Moves the cursor to a row, or a file of a row, once the window lists it
+    async function moveCursor(selection: Selection) {
+        const listed = () =>
+            view()?.rows.some((row) => row.id === selection.patchId && (selection.path === undefined || row.files.some((file) => file.path === selection.path))) ?? false;
+        await vscode.commands.executeCommand("stgit.reload");
+        // Until then, it can still list a row of the same name that a test before this one had
+        await until("the window has reloaded", () => view()?.loading === false);
+        await until(`the window lists ${JSON.stringify(selection)}`, listed);
+        api.stgitWindow.moveCursor(selection);
+        await until(`the cursor is on ${JSON.stringify(selection)}`, () => view()?.selected.patchId === selection.patchId && view()?.selected.path === selection.path);
+    }
+
+    suiteSetup(async () => {
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{}] });
+        dir = await fs.mkdtemp(path.join(os.tmpdir(), "stgit-window-"));
+        run("git", "init", "-q");
+        run("git", "config", "user.name", "Test");
+        run("git", "config", "user.email", "test@example.org");
+        await fs.writeFile(path.join(dir, "file.txt"), "content\n");
+        run("git", "add", ".");
+        run("git", "commit", "-qm", "initial");
+        run("stg", "init");
+        api = await vscode.extensions.getExtension<TestApi>("cedernaes.stgit-revived")!.activate();
+        // The pane opens on the repository of the active file
+        await vscode.window.showTextDocument(vscode.Uri.file(path.join(dir, "file.txt")));
+        await vscode.commands.executeCommand("stgit.open");
+        await until("the StGit pane opens", () => allTabs().some((tab) => tab.input instanceof vscode.TabInputWebview));
+    });
+
+    suiteTeardown(async () => {
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+        await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    teardown(() => {
+        // Each test starts from a clean work tree
+        run("git", "reset", "-q", "--hard");
+        run("git", "clean", "-qfd");
+    });
+
+    test("moves its cursor to a file of the work tree", async () => {
+        await fs.writeFile(path.join(dir, "file.txt"), "changed\n");
+        await moveCursor({ patchId: "W:", path: "file.txt" });
+        assert.deepStrictEqual(view()?.selected, { patchId: "W:", path: "file.txt" });
+    });
+});
