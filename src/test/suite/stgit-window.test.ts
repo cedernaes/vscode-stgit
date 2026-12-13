@@ -61,7 +61,7 @@ suite("The StGit window", function () {
     }
 
     // Runs a command, picking from the quick pick it shows as a test can't, and returns the items it offered
-    async function picking(pick: (items: string[]) => string | undefined, command: string): Promise<string[]> {
+    async function picking(pick: (items: string[]) => string | undefined, command: string | (() => Thenable<unknown>)): Promise<string[]> {
         const window = vscode.window as { showQuickPick: (items: unknown, ...rest: unknown[]) => Thenable<unknown> };
         const showQuickPick = window.showQuickPick;
         let offered: string[] = [];
@@ -70,7 +70,7 @@ suite("The StGit window", function () {
             return pick(offered);
         };
         try {
-            await vscode.commands.executeCommand(command);
+            await (typeof command === "string" ? vscode.commands.executeCommand(command) : command());
         } finally {
             window.showQuickPick = showQuickPick;
         }
@@ -184,6 +184,35 @@ suite("The StGit window", function () {
         } finally {
             run("git", "switch", "-q", "--discard-changes", branch);
             run("git", "branch", "-q", "-D", "other");
+        }
+    });
+
+    test("offers to merge uncommitted changes that clash with the other branch", async () => {
+        const branch = run("git", "branch", "--show-current").trim();
+        const lines = path.join(dir, "lines.txt");
+        // Two branches that change different lines of a file
+        run("git", "switch", "-q", "-c", "lines");
+        await fs.writeFile(lines, "1\n2\n3\n4\n5\n");
+        run("git", "add", "lines.txt");
+        run("git", "commit", "-qm", "lines");
+        run("git", "switch", "-q", "-c", "other");
+        await fs.writeFile(lines, "1\n2\n3\n4\nfive\n");
+        run("git", "commit", "-qam", "five");
+        run("git", "switch", "-q", "lines");
+        try {
+            await fs.writeFile(lines, "one\n2\n3\n4\n5\n");
+            await moveCursor({ patchId: "W:", path: "lines.txt" });
+            let asked: string[] = [];
+            await picking(
+                () => "other",
+                async () => (asked = await answering("Switch and Merge", "stgit.switchBranch")),
+            );
+            assert.deepStrictEqual(asked, ["Your uncommitted changes clash with other. Switch and merge them into it?"]);
+            assert.strictEqual(run("git", "branch", "--show-current").trim(), "other");
+            assert.strictEqual(await fs.readFile(lines, "utf8"), "one\n2\n3\n4\nfive\n");
+        } finally {
+            run("git", "switch", "-q", "--discard-changes", branch);
+            run("git", "branch", "-q", "-D", "lines", "other");
         }
     });
 });

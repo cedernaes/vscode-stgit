@@ -9,6 +9,7 @@ import { formatUpstream } from "./branch-label";
 import { getStGitConfig } from "./config";
 import { openAndShowDiffDocument, openDiffDocument, refreshDiff } from "./diff-provider";
 import { EditorLayout, addColumnOnRight } from "./editor-layout";
+import { errorLine } from "./error-line";
 import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
 import { getStGitVersion, uncommitFiles } from "./git";
 import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./message-editor";
@@ -1292,7 +1293,18 @@ class StGitDoc {
         } else if (branch.includes("Create new branch")) {
             await this.createBranch();
         } else if (branch) {
-            await runAndReportErrors("git", ["switch", branch]);
+            // In English, to tell a refusal over uncommitted changes from other errors
+            const result = await runCommand("git", ["switch", branch], { env: { LC_ALL: "C" } });
+            if (result.ecode !== 0 && result.stderr.includes("would be overwritten by checkout")) {
+                const question = `Your uncommitted changes clash with ${branch}. Switch and merge them into it?`;
+                const detail = "Where they conflict, the files are left with conflicts to resolve.";
+                if ((await window.showWarningMessage(question, { modal: true, detail }, "Switch and Merge")) === "Switch and Merge") {
+                    await runAndReportErrors("git", ["switch", "--merge", branch]);
+                }
+            } else if (result.ecode !== 0) {
+                info(errorLine(result.stderr));
+                log(result.stderr);
+            }
             this.newUpstream = false;
             this.reload();
         }

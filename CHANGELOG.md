@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Switching branches with `Shift+B` takes uncommitted changes along to the other branch. It used to refuse while there were any. Git still refuses if the changes would be overwritten.
+- Switching branches with `Shift+B` takes uncommitted changes along to the other branch. It used to refuse while there were any. If the changes clash with the other branch, it offers to merge them into it.
 
 ### Fixed
 
