@@ -657,7 +657,7 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
-                "key": "t",
+                "key": "t u",
                 "command": "stgit.toggleShowingUnknown",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },

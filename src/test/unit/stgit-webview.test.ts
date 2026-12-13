@@ -1004,6 +1004,13 @@ suite("StGit webview", () => {
         assert.match(review.when, /!stgitEditing/);
     });
 
+    test("keeps t for the view options, which follow it as in stgit.el", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const shortcuts: { key: string; command: string }[] = manifest.contributes.keybindings;
+        const keys = Object.fromEntries(shortcuts.filter((binding) => binding.key.startsWith("t")).map((binding) => [binding.key, binding.command]));
+        assert.deepStrictEqual(keys, { "t u": "stgit.toggleShowingUnknown" });
+    });
+
     test("Escape cancels the webview composer without invoking patch actions", () => {
         const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
         const bindings = manifest.contributes.keybindings.filter((binding: { key: string; command: string; when?: string }) => {
