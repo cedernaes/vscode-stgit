@@ -14,7 +14,7 @@ import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
 import { getStGitVersion, uncommitFiles } from "./git";
 import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./message-editor";
 import { MutationGate } from "./mutation-gate";
-import { templateMessage, templateMessageLine } from "./patch-template";
+import { squashTemplate, templateMessage, templateMessageLine, templatePatchName } from "./patch-template";
 import { RepositoryInfo } from "./repo";
 import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
@@ -440,7 +440,8 @@ class StGitDoc {
     // start of history
     private baseSha: string | null = null;
 
-    private editing: { kind: "create" | "edit"; initialBody: string; patch: Patch | null; editor: MessageEditor } | null = null;
+    // The patch to edit, or the names of the patches to squash
+    private editing: { kind: "create" | "edit" | "squash"; initialBody: string; patch: Patch | null; squashed: string[]; editor: MessageEditor } | null = null;
     private reviewing = false;
     private changesLoadFailed?: true;
     private reviewDetails: { sha: string; reader: RepoReader; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | undefined;
@@ -870,14 +871,14 @@ class StGitDoc {
         }
         this.reload();
     }
-    private async openCommentEditor(body: string, kind: "create" | "edit", editPatch: Patch | null = null) {
+    private async openCommentEditor(body: string, kind: "create" | "edit" | "squash", editPatch: Patch | null = null, squashed: string[] = []) {
         if (this.editing && !(await this.confirmDiscardComment())) {
             return;
         }
         await this.editing?.editor.close();
         const onClose = (saved: string) => void this.runMutation(() => this.messageEditorClosed(editor, saved));
         const editor = new MessageEditor(body, this.panel, onClose, templateMessageLine(body));
-        this.editing = { kind, initialBody: body, patch: editPatch, editor };
+        this.editing = { kind, initialBody: body, patch: editPatch, squashed, editor };
         this.reviewing = false;
         void this.updateReview();
         void commands.executeCommand("setContext", "stgitEditing", true);
@@ -936,29 +937,34 @@ class StGitDoc {
         }
         const msg = body ?? editing.editor.text;
         await this.closeCommentEditor();
-        if (editing.kind === "create" && !templateMessage(msg)) {
+        if (editing.kind !== "edit" && !templateMessage(msg)) {
             // As in the editor of `stg new`. Given the message with --file, StGit would make a patch without one.
-            showStatusMessage("Empty commit message: no patch created");
+            showStatusMessage(editing.kind === "create" ? "Empty commit message: no patch created" : "Empty commit message: nothing squashed");
             return;
         }
         const result =
             editing.kind === "create"
                 ? await runCommand("stg", stg.newFromTemplate(), { stdin: msg })
-                : await runCommand("stg", stg.editFromTemplate(editing.patch?.label ?? ""), { stdin: msg });
+                : editing.kind === "squash"
+                  ? await runCommand("stg", stg.squashFromTemplate(editing.squashed, { name: templatePatchName(msg) }), { stdin: msg })
+                  : await runCommand("stg", stg.editFromTemplate(editing.patch?.label ?? ""), { stdin: msg });
         if (result.ecode !== 0) {
             log(result.stderr);
-            const action = editing.kind === "create" ? "create the patch" : `update ${editing.patch?.label}`;
+            const action = editing.kind === "create" ? "create the patch" : editing.kind === "squash" ? "squash the patches" : `update ${editing.patch?.label}`;
             const error = result.stderr.split("\n")[0] || `exit code ${result.ecode}`;
             // Not awaited: the notification may stay open long after this mutation should have finished
             void window.showErrorMessage(`StGit could not ${action}: ${error}`, "Edit Message Again").then((choice) => {
                 if (choice) {
-                    void this.runCommand("createPatch", () => this.openCommentEditor(msg, editing.kind, editing.patch));
+                    void this.runCommand("createPatch", () => this.openCommentEditor(msg, editing.kind, editing.patch, editing.squashed));
                 }
             });
             this.reload();
         } else if (editing.kind === "create") {
             // Takes the staged changes, or else all changes in the work tree, into the new patch
             await this.refresh();
+        } else if (editing.kind === "squash") {
+            this.patches.filter((p) => editing.squashed.includes(p.label)).forEach((p) => p.setMarked(false));
+            this.reload();
         } else {
             this.reload();
         }
@@ -1008,27 +1014,26 @@ class StGitDoc {
         }
         await this.closeCommentEditor();
     }
+    // Squashes the marked patches into one. Its message starts as the messages of the patches that stay checked in a
+    // list, in the message editor, where the name and author of the squashed patch can be changed too.
     async squashPatches() {
         const patches = this.patches.filter((p) => p.marked);
         if (patches.length <= 1) {
             return;
         }
         const labels = patches.map((p) => p.label);
-        const descriptions = patches.map((p, i) => `${i + 1} - ${p.title}${p.longMessage ? " […]" : ""}`);
-        const desc = await window.showQuickPick(descriptions, {
-            placeHolder: "Select commit comment:",
-        });
-        if (!desc) {
+        const items = await Promise.all(
+            patches.map(async (p) => ({ label: `${p.title}${p.longMessage ? " […]" : ""}`, description: p.label, picked: true, message: (await p.getCommitMessage()) ?? p.title })),
+        );
+        const chosen = await window.showQuickPick(items, { canPickMany: true, placeHolder: "The messages for the squashed patch: uncheck those to leave out" });
+        if (!chosen) {
             return;
         }
-        const patch = patches[descriptions.findIndex((x) => x === desc)];
-        const msg = (await patch.getCommitMessage()) ?? desc;
-
-        const result = await runCommand("stg", stg.squash(msg, labels));
-        if (!result.ecode) {
-            patches.forEach((p) => p.setMarked(false));
+        const template = await runAndReportErrors("stg", stg.squashTemplate(labels), { trim: false });
+        if (template.ecode === 0) {
+            const messages = items.filter((item) => chosen.includes(item)).map((item) => item.message);
+            await this.openCommentEditor(squashTemplate(template.stdout, messages), "squash", null, labels);
         }
-        this.reload();
     }
     async deletePatches() {
         const patch = this.curPatch;

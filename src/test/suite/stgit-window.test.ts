@@ -5,6 +5,8 @@ import * as os from "os";
 import * as path from "path";
 import * as vscode from "vscode";
 import type { TestApi } from "@/extension";
+import { messageScheme } from "@/message-editor";
+import { templateMessage } from "@/patch-template";
 import type { StGitViewState } from "@/stgit-webview";
 
 type Selection = StGitViewState["selected"];
@@ -61,7 +63,7 @@ suite("The StGit window", function () {
     }
 
     // Runs a command, picking from the quick pick it shows as a test can't, and returns the items it offered
-    async function picking<T = string>(pick: (items: T[]) => T | undefined, command: string | (() => Thenable<unknown>)): Promise<T[]> {
+    async function picking<T = string>(pick: (items: T[]) => T | T[] | undefined, command: string | (() => Thenable<unknown>)): Promise<T[]> {
         const window = vscode.window as { showQuickPick: (items: unknown, ...rest: unknown[]) => Thenable<unknown> };
         const showQuickPick = window.showQuickPick;
         let offered: T[] = [];
@@ -292,6 +294,50 @@ suite("The StGit window", function () {
         } finally {
             await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
             run("stg", "delete", "--", "one", "two", "three");
+        }
+    });
+
+    test("squashes patches with the messages that stay checked, after editing them", async () => {
+        for (const [name, message] of [
+            ["one", "Add one\n\nWith a body"],
+            ["two", "Add two"],
+        ]) {
+            run("stg", "new", "-m", message, name);
+            await fs.writeFile(path.join(dir, `${name}.txt`), `${name}\n`);
+            run("git", "add", `${name}.txt`);
+            run("stg", "refresh", "--index");
+        }
+        try {
+            for (const patchId of ["P:one", "P:two"]) {
+                await moveCursor({ patchId });
+                await vscode.commands.executeCommand("stgit.markPatch");
+            }
+            await until("both patches are marked", () => view()?.rows.filter((row) => row.marked).length === 2);
+            const offered = await picking<vscode.QuickPickItem>((items) => [items[0]], "stgit.squashPatches");
+            assert.deepStrictEqual(
+                offered.map((item) => [item.label, item.description, item.picked]),
+                [
+                    ["Add one […]", "one", true],
+                    ["Add two", "two", true],
+                ],
+            );
+            await until("the message editor opens", () => vscode.window.activeTextEditor?.document.uri.scheme === messageScheme);
+            assert.strictEqual(templateMessage(vscode.window.activeTextEditor!.document.getText()), "Add one\n\nWith a body");
+            assert.strictEqual(view()?.editing?.kind, "squash");
+            await vscode.commands.executeCommand("stgit.submitComment");
+            assert.strictEqual(run("stg", "series", "--noprefix").trim(), "add-one");
+            assert.strictEqual(run("git", "log", "-1", "--format=%B").trim(), "Add one\n\nWith a body");
+            assert.deepStrictEqual(run("git", "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD").trim().split("\n"), ["one.txt", "two.txt"]);
+        } finally {
+            run(
+                "stg",
+                "delete",
+                "--",
+                ...run("stg", "series", "--noprefix")
+                    .trim()
+                    .split("\n")
+                    .filter((name) => name),
+            );
         }
     });
 });

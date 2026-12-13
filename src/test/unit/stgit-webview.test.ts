@@ -491,6 +491,10 @@ suite("StGit webview", () => {
             render();
             await until(() => !!button("Update"));
             assert.ok(button("Editing the commit message below"));
+            state.editing = { kind: "squash" };
+            render();
+            await until(() => !!button("Squash"));
+            assert.ok(button("Writing the squashed patch's message below"));
         } finally {
             dom.window.close();
         }

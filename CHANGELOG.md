@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Switching branches with `Shift+B` takes uncommitted changes along to the other branch. It used to refuse while there were any. If the changes clash with the other branch, it offers to merge them into it.
+- Squashing patches with `Shift+S` lists the messages of the marked patches, all checked: uncheck those to leave out. The message editor then opens with the checked messages, to edit before squashing. It used to take the message of one of the patches, without editing.
 
 ### Fixed
 

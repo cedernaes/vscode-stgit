@@ -63,7 +63,7 @@ export interface StGitViewState {
     selectionVersion: number;
     loading: boolean;
     // The message itself is written in a text editor of its own
-    editing: { kind: "create" | "edit" } | null;
+    editing: { kind: "create" | "edit" | "squash" } | null;
     review: { patchId: string; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | null;
     // Number of files per row id; kept apart from the rows so that a new count does not redraw a row
     fileCounts: Record<string, number>;

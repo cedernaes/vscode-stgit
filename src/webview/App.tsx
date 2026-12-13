@@ -432,16 +432,18 @@ const ViewHeader = memo(function ViewHeader({
 });
 
 // The message is written in a text editor under the pane; this bar shows that one is open and finishes it
-const Composer = memo(function Composer({ kind }: { kind: "create" | "edit" }) {
+const Composer = memo(function Composer({ kind }: { kind: "create" | "edit" | "squash" }) {
+    const hint = { create: "Writing a commit message below", edit: "Editing the commit message below", squash: "Writing the squashed patch's message below" };
+    const action = { create: "Commit", edit: "Update", squash: "Squash" };
     return (
         <div className="composer">
             <button className="hint" title="Show the commit message editor" onClick={() => api.postMessage({ type: "showMessage" })}>
-                {kind === "edit" ? "Editing the commit message below" : "Writing a commit message below"}
+                {hint[kind]}
             </button>
             <div className="actions">
                 <button onClick={() => api.postMessage({ type: "cancel" })}>Cancel</button>
                 <button className="primary" title="Ctrl+Enter" onClick={() => api.postMessage({ type: "submit" })}>
-                    {kind === "edit" ? "Update" : "Commit"}
+                    {action[kind]}
                 </button>
             </div>
         </div>

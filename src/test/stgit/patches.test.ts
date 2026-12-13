@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { templateMessage, templateMessageLine } from "@/patch-template";
+import { squashTemplate, templateMessage, templateMessageLine } from "@/patch-template";
 import { stg } from "./recorder";
 import { Repository } from "./repository";
 
@@ -118,14 +118,30 @@ suite("Changing patches", () => {
         assert.deepStrictEqual(repo.files("renamed"), ["one"]);
     });
 
-    test("squash makes one patch of the patches, with the message given", () => {
+    test("squashTemplate has the messages of the patches, which squashTemplate of patch-template.ts can replace", () => {
+        const repo = twoPatches();
+        const template = repo.stg(stg.squashTemplate(["one", "two"]));
+        assert.strictEqual(template.split("\n")[0], "Patch:  ");
+        assert.strictEqual(templateMessage(template), "Add one\n\nAdd two");
+        assert.strictEqual(templateMessage(squashTemplate(template, ["Add two"])), "Add two");
+    });
+
+    test("squashFromTemplate makes one patch of the patches, with the message and author of the template", () => {
         const repo = twoPatches();
         repo.addPatch("three");
-        repo.stg(stg.squash("Add one and two\n\nIn one patch", ["one", "two"]));
-        const [squashed, ...others] = repo.applied();
-        assert.deepStrictEqual(others, ["three"]);
-        assert.strictEqual(repo.message(squashed), "Add one and two\n\nIn one patch");
-        assert.deepStrictEqual(repo.files(squashed), ["one", "two"]);
+        const template = squashTemplate(repo.stg(stg.squashTemplate(["one", "two"])), ["Add one and two\n\nIn one patch"]);
+        repo.stg(stg.squashFromTemplate(["one", "two"]), template.replace(/^Author: .*$/m, "Author: Someone Else <else@example.org>"));
+        assert.deepStrictEqual(repo.applied(), ["add-one-and-two", "three"]);
+        assert.strictEqual(repo.message("add-one-and-two"), "Add one and two\n\nIn one patch");
+        assert.deepStrictEqual(repo.files("add-one-and-two"), ["one", "two"]);
+        assert.strictEqual(repo.git("log", "-1", "--format=%an <%ae>", repo.stg(["id", "--", "add-one-and-two"]).trim()).trim(), "Someone Else <else@example.org>");
+    });
+
+    test("squashFromTemplate gives the squashed patch the name given, which StGit doesn't take from the template", () => {
+        const repo = twoPatches();
+        const template = squashTemplate(repo.stg(stg.squashTemplate(["one", "two"])), ["Add one and two"]).replace("Patch:  ", "Patch:  ignored");
+        repo.stg(stg.squashFromTemplate(["one", "two"], { name: "squashed" }), template);
+        assert.deepStrictEqual(repo.applied(), ["squashed"]);
     });
 
     test("deletePatches deletes applied and unapplied patches, and what they change", () => {
