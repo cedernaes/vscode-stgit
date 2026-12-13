@@ -1,6 +1,7 @@
 import * as assert from "assert";
 import { readdirSync, readFileSync } from "fs";
 import * as path from "path";
+import { commandKeys, formatKey } from "@/keybindings";
 
 const docs = path.resolve(__dirname, "../../../docs");
 
@@ -10,6 +11,24 @@ suite("User guide", () => {
         const command = manifest.contributes.commands.find((command: { command: string }) => command.command === "stgit.openGuide");
         // h opens the Command Palette on "StGit: "
         assert.deepStrictEqual(command, { command: "stgit.openGuide", category: "StGit", title: "Open the User Guide" });
+    });
+
+    test("shows the keys of commands with the Key component, around the keys it shows by default", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const defaults = commandKeys(manifest.contributes.keybindings, ["stgit.", "sdiff."]);
+        const wrong: string[] = [];
+        let found = 0;
+        for (const file of readdirSync(docs, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".md"))) {
+            for (const [, command, text] of readFileSync(path.join(docs, file), "utf8").matchAll(/<Key command="([^"]*)">([^<]*)<\/Key>/g)) {
+                found++;
+                const shown = (defaults[command] ?? []).map(formatKey).join(" or ");
+                if (!shown || text !== shown) {
+                    wrong.push(`${file}: <Key command="${command}">${text}</Key> shows ${shown || "no key"}`);
+                }
+            }
+        }
+        assert.ok(found > 100, "the guide shows the keys of commands with Key");
+        assert.deepStrictEqual(wrong, []);
     });
 
     test("has every page in its sidebar", () => {

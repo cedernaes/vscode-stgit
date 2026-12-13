@@ -4,123 +4,123 @@ Keys work while the StGit window has the keyboard, unless they are listed under 
 
 ## Anywhere
 
-| Key             | Does                                            |
-| --------------- | ----------------------------------------------- |
-| `Ctrl+C Ctrl+I` | Open the StGit window, or move to it.           |
-| `Ctrl+X =`      | In a file, show its unstaged changes as a diff. |
+| Key                                                     | Does                                            |
+| ------------------------------------------------------- | ----------------------------------------------- |
+| <Key command="stgit.open">Ctrl+C Ctrl+I</Key>           | Open the StGit window, or move to it.           |
+| <Key command="sdiff.openCurrentFileDiff">Ctrl+X =</Key> | In a file, show its unstaged changes as a diff. |
 
 ## Moving around
 
-| Key                          | Does                                                       |
-| ---------------------------- | ---------------------------------------------------------- |
-| **Down** / **Up**, `j` / `k` | Move between patches, or between the files of a patch.     |
-| **Right** / **Left**         | Move into the files of a patch, or back out.               |
-| **Space**                    | Show or hide the files of the patch.                       |
-| **Enter**                    | On a patch, show or hide its files. On a file, open it.    |
-| **Home** / **End**           | Go to the first or last row of the list you are in.        |
-| **Page Up** / **Page Down**  | Move a page at a time.                                     |
-| `{` / `}`                    | Go to the start of the previous or next group of rows.     |
-| `m` / `u`                    | Mark or unmark the patch, and move to the next one.        |
-| `-`                          | From a submodule, go back to the repository it belongs to. |
+| Key                                                                               | Does                                                       |
+| --------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| **Down** / **Up**, `j` / `k`                                                      | Move between patches, or between the files of a patch.     |
+| **Right** / **Left**                                                              | Move into the files of a patch, or back out.               |
+| **Space**                                                                         | Show or hide the files of the patch.                       |
+| **Enter**                                                                         | On a patch, show or hide its files. On a file, open it.    |
+| **Home** / **End**                                                                | Go to the first or last row of the list you are in.        |
+| **Page Up** / **Page Down**                                                       | Move a page at a time.                                     |
+| `{` / `}`                                                                         | Go to the start of the previous or next group of rows.     |
+| <Key command="stgit.markPatch">m</Key> / <Key command="stgit.unmarkPatch">u</Key> | Mark or unmark the patch, and move to the next one.        |
+| <Key command="stgit.navigateToParent">-</Key>                                     | From a submodule, go back to the repository it belongs to. |
 
 ## Patches
 
-| Key        | Does                                                            |
-| ---------- | --------------------------------------------------------------- |
-| `c`        | Create a patch of your changes, with a message.                 |
-| `Shift+N`  | Create an empty patch.                                          |
-| `r`        | Add your changes to the top patch.                              |
-| `Ctrl+U R` | Add your changes to the marked patch, or the one at the cursor. |
-| `e`        | Edit the message of the patch.                                  |
-| `Shift+S`  | Squash the marked patches.                                      |
-| `Shift+D`  | Delete the marked patches, or the one at the cursor.            |
-| `Shift+M`  | Move the marked patches below the one at the cursor.            |
-| `>` / `<`  | Push the next patch, or pop the top one.                        |
-| `Ctrl+U >` | Push several patches, or all of them.                           |
-| `Ctrl+U <` | Pop several patches, or all of them.                            |
-| `Shift+G`  | Push or pop until the patch at the cursor is on top.            |
-| `Shift+P`  | Push or pop the marked patches.                                 |
+| Key                                                                                             | Does                                                            |
+| ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| <Key command="stgit.createPatch">c</Key>                                                        | Create a patch of your changes, with a message.                 |
+| <Key command="stgit.newPatch">Shift+N</Key>                                                     | Create an empty patch.                                          |
+| <Key command="stgit.refresh">r</Key>                                                            | Add your changes to the top patch.                              |
+| <Key command="stgit.refreshSpecific">Ctrl+U r</Key>                                             | Add your changes to the marked patch, or the one at the cursor. |
+| <Key command="stgit.editCommitMessage">e</Key>                                                  | Edit the message of the patch.                                  |
+| <Key command="stgit.squashPatches">Shift+S</Key>                                                | Squash the marked patches.                                      |
+| <Key command="stgit.deletePatches">Shift+D</Key>                                                | Delete the marked patches, or the one at the cursor.            |
+| <Key command="stgit.movePatchesTo">Shift+M</Key>                                                | Move the marked patches below the one at the cursor.            |
+| <Key command="stgit.pushNextPatch">Shift+.</Key> / <Key command="stgit.popCurrentPatch"><</Key> | Push the next patch, or pop the top one.                        |
+| <Key command="stgit.pushPatchCount">Ctrl+U Shift+.</Key>                                        | Push several patches, or all of them.                           |
+| <Key command="stgit.popPatchCount">Ctrl+U <</Key>                                               | Pop several patches, or all of them.                            |
+| <Key command="stgit.gotoPatch">Shift+G</Key>                                                    | Push or pop until the patch at the cursor is on top.            |
+| <Key command="stgit.pushOrPopPatches">Shift+P</Key>                                             | Push or pop the marked patches.                                 |
 
 ## The Index and Work Tree
 
-| Key       | Does                                                        |
-| --------- | ----------------------------------------------------------- |
-| `i`       | Stage or unstage a change, or take it out of the top patch. |
-| `Shift+U` | Revert a change. It asks first.                             |
-| `Shift+R` | Mark a conflicted file as resolved.                         |
+| Key                                                | Does                                                        |
+| -------------------------------------------------- | ----------------------------------------------------------- |
+| <Key command="stgit.toggleChanges">i</Key>         | Stage or unstage a change, or take it out of the top patch. |
+| <Key command="stgit.revertChanges">Shift+U</Key>   | Revert a change. It asks first.                             |
+| <Key command="stgit.resolveConflict">Shift+R</Key> | Mark a conflicted file as resolved.                         |
 
 ## Diffs
 
-| Key       | Does                                                  |
-| --------- | ----------------------------------------------------- |
-| `=`       | Show the diff of the patch or file beside the window. |
-| `Alt+=`   | Show the diff and move to it.                         |
-| `+`       | Show VS Code's side-by-side diff of the file.         |
-| `d r`     | Show one diff of a range of patches.                  |
-| `o`       | Open the file as the patch has it.                    |
-| `f`       | Highlight the patches that change the file.           |
-| `Shift+F` | Remove the highlighting.                              |
-| `Ctrl+R`  | Enter or leave Review mode.                           |
+| Key                                                   | Does                                                  |
+| ----------------------------------------------------- | ----------------------------------------------------- |
+| <Key command="stgit.showDiff">=</Key>                 | Show the diff of the patch or file beside the window. |
+| <Key command="stgit.openDiff">Alt+=</Key>             | Show the diff and move to it.                         |
+| <Key command="stgit.openDiffEditor">Shift+=</Key>     | Show VS Code's side-by-side diff of the file.         |
+| <Key command="stgit.showDiffRange">d r</Key>          | Show one diff of a range of patches.                  |
+| <Key command="stgit.openFileInPatch">o</Key>          | Open the file as the patch has it.                    |
+| <Key command="stgit.highlightFile">f</Key>            | Highlight the patches that change the file.           |
+| <Key command="stgit.cancelHighlighting">Shift+F</Key> | Remove the highlighting.                              |
+| <Key command="stgit.toggleReviewMode">Ctrl+R</Key>    | Enter or leave Review mode.                           |
 
 ## In a diff
 
-| Key             | Does                                     |
-| --------------- | ---------------------------------------- |
-| `n` / `p`       | Go to the next or previous hunk.         |
-| `s` / `u`       | Stage or unstage the hunk.               |
-| `Ctrl+C Ctrl+S` | Split the hunk at the cursor.            |
-| `Ctrl+C Ctrl+A` | Make the change of the hunk in the file. |
-| `Ctrl+C Ctrl+U` | Undo the change of the hunk in the file. |
-| **Enter**       | Open the file at the cursor.             |
-| `h`             | List the commands of the diff.           |
+| Key                                                                                       | Does                                     |
+| ----------------------------------------------------------------------------------------- | ---------------------------------------- |
+| <Key command="sdiff.gotoNextHunk">n</Key> / <Key command="sdiff.gotoPreviousHunk">p</Key> | Go to the next or previous hunk.         |
+| <Key command="sdiff.stageHunk">s</Key> / <Key command="sdiff.unstageHunk">u</Key>         | Stage or unstage the hunk.               |
+| <Key command="sdiff.splitHunk">Ctrl+C Ctrl+S</Key>                                        | Split the hunk at the cursor.            |
+| <Key command="sdiff.applyHunk">Ctrl+C Ctrl+A</Key>                                        | Make the change of the hunk in the file. |
+| <Key command="sdiff.revertHunk">Ctrl+C Ctrl+U</Key>                                       | Undo the change of the hunk in the file. |
+| <Key command="sdiff.openFile">Enter</Key>                                                 | Open the file at the cursor.             |
+| <Key command="sdiff.help">h</Key>                                                         | List the commands of the diff.           |
 
 ## History
 
-| Key                   | Does                                                    |
-| --------------------- | ------------------------------------------------------- |
-| `Ctrl+Shift+.`        | Commit the lowest patch.                                |
-| `Ctrl+Shift+,`        | Uncommit the commit below the stack.                    |
-| `Ctrl+C Ctrl+C`       | Commit up to the patch, or uncommit down to the commit. |
-| `Ctrl+Shift+-`        | Undo.                                                   |
-| `Ctrl+C Ctrl+Shift+-` | Redo.                                                   |
-| `Ctrl+U Ctrl+Shift+-` | Undo, overwriting changes in the Work Tree.             |
-| `Shift+H`             | Choose how many commits of history to show.             |
+| Key                                                              | Does                                                    |
+| ---------------------------------------------------------------- | ------------------------------------------------------- |
+| <Key command="stgit.commitPatch">Ctrl+Shift+.</Key>              | Commit the lowest patch.                                |
+| <Key command="stgit.uncommitPatch">Ctrl+Shift+,</Key>            | Uncommit the commit below the stack.                    |
+| <Key command="stgit.commitOrUncommitPatches">Ctrl+C Ctrl+C</Key> | Commit up to the patch, or uncommit down to the commit. |
+| <Key command="stgit.undo">Ctrl+Shift+-</Key>                     | Undo.                                                   |
+| <Key command="stgit.redo">Ctrl+C Ctrl+Shift+-</Key>              | Redo.                                                   |
+| <Key command="stgit.hardUndo">Ctrl+U Ctrl+Shift+-</Key>          | Undo, overwriting changes in the Work Tree.             |
+| <Key command="stgit.setHistorySize">Shift+H</Key>                | Choose how many commits of history to show.             |
 
 ## Branches and remotes
 
-| Key              | Does                                     |
-| ---------------- | ---------------------------------------- |
-| `Shift+B`        | Switch to another branch, or create one. |
-| `Ctrl+C Shift+B` | Create a branch.                         |
-| `Ctrl+C Ctrl+B`  | Rebase the stack onto another branch.    |
-| `Ctrl+C F`       | Fetch.                                   |
-| `Ctrl+C P`       | Push.                                    |
-| `Ctrl+U P`       | Force-push.                              |
-| `Ctrl+C R`       | Choose the remote.                       |
-| `Ctrl+C U`       | Choose the upstream branch.              |
+| Key                                                      | Does                                     |
+| -------------------------------------------------------- | ---------------------------------------- |
+| <Key command="stgit.switchBranch">Shift+B</Key>          | Switch to another branch, or create one. |
+| <Key command="stgit.createBranch">Ctrl+C Shift+B</Key>   | Create a branch.                         |
+| <Key command="stgit.rebase">Ctrl+C Ctrl+B</Key>          | Rebase the stack onto another branch.    |
+| <Key command="stgit.gitFetch">Ctrl+C f</Key>             | Fetch.                                   |
+| <Key command="stgit.gitPush">Ctrl+C p</Key>              | Push.                                    |
+| <Key command="stgit.gitForcePush">Ctrl+U p</Key>         | Force-push.                              |
+| <Key command="stgit.selectRemote">Ctrl+C r</Key>         | Choose the remote.                       |
+| <Key command="stgit.selectUpstreamBranch">Ctrl+C u</Key> | Choose the upstream branch.              |
 
 ## View
 
-| Key   | Does                               |
-| ----- | ---------------------------------- |
-| `t u` | Show or hide unknown files.        |
-| `t i` | Show or hide ignored files.        |
-| `t n` | Show or hide the names of patches. |
-| `t w` | Move the Index and Work Tree.      |
+| Key                                                    | Does                               |
+| ------------------------------------------------------ | ---------------------------------- |
+| <Key command="stgit.toggleShowingUnknown">t u</Key>    | Show or hide unknown files.        |
+| <Key command="stgit.toggleShowingIgnored">t i</Key>    | Show or hide ignored files.        |
+| <Key command="stgit.toggleShowingPatchNames">t n</Key> | Show or hide the names of patches. |
+| <Key command="stgit.cycleIndexPosition">t w</Key>      | Move the Index and Work Tree.      |
 
 ## Other
 
-| Key        | Does                                                |
-| ---------- | --------------------------------------------------- |
-| `!`        | Run a StGit command on the marked patches.          |
-| `Ctrl+U !` | Run a Git command on the marked patches.            |
-| `g`        | Reload the window.                                  |
-| `Ctrl+U G` | Repair the stack after changes made with plain Git. |
-| `h`        | List every command, with its key.                   |
-| **Escape** | Cancel the commit message you are writing.          |
+| Key                                                     | Does                                                |
+| ------------------------------------------------------- | --------------------------------------------------- |
+| <Key command="stgit.runStGitCommand">Shift+1</Key>      | Run a StGit command on the marked patches.          |
+| <Key command="stgit.runGitCommand">Ctrl+U Shift+1</Key> | Run a Git command on the marked patches.            |
+| <Key command="stgit.reload">g</Key>                     | Reload the window.                                  |
+| <Key command="stgit.repair">Ctrl+U g</Key>              | Repair the stack after changes made with plain Git. |
+| <Key command="stgit.help">h</Key>                       | List every command, with its key.                   |
+| <Key command="stgit.cancel">Escape</Key>                | Cancel the commit message you are writing.          |
 
 ## In the message editor
 
-| Key                              | Does                |
-| -------------------------------- | ------------------- |
-| `Ctrl+Enter`, or `Ctrl+C Ctrl+C` | Commit the message. |
+| Key                                                                  | Does                |
+| -------------------------------------------------------------------- | ------------------- |
+| <Key command="stgit.submitComment">Ctrl+C Ctrl+C or Ctrl+Enter</Key> | Commit the message. |

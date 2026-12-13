@@ -5,14 +5,14 @@ The StGit window has keys for the most common StGit commands. For the others, su
 ## Run a StGit command
 
 1. Mark the patches you want the command to act on, or put the cursor on one.
-2. Press `!`. A box opens with `stg` and the names of the patches, and the cursor after `stg`.
+2. Press <Key command="stgit.runStGitCommand">Shift+1</Key>. A box opens with `stg` and the names of the patches, and the cursor after `stg`.
 3. Type the command, for example `rename`, and anything else it needs, and press **Enter**.
 
-For example, to rename a patch, put the cursor on it, press `!`, type `rename ` and then the new name at the end: `stg rename old-name new-name`.
+For example, to rename a patch, put the cursor on it, press <Key command="stgit.runStGitCommand">Shift+1</Key>, type `rename ` and then the new name at the end: `stg rename old-name new-name`.
 
 ## Run a Git command
 
-`Ctrl+U !` does the same with `git` and the commit IDs of the patches, for example to run `git show` on them.
+<Key command="stgit.runGitCommand">Ctrl+U Shift+1</Key> does the same with `git` and the commit IDs of the patches, for example to run `git show` on them.
 
 ## What you see
 
@@ -22,4 +22,4 @@ The command runs in a shell in the repository, so you can quote and pipe as in a
 
 ## Find a command
 
-`h` lists every command of the StGit window in the Command Palette, each with its key. In a diff, `h` lists the commands of the diff.
+<Key command="stgit.help">h</Key> lists every command of the StGit window in the Command Palette, each with its key. In a diff, <Key command="sdiff.help">h</Key> lists the commands of the diff.

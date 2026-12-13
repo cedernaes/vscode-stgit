@@ -8,17 +8,17 @@ Most of what it does happens in one place, the **StGit window**. It lists your p
 
 1. Install [StGit](https://stacked-git.github.io/) 2.0 or later, so that the `stg` command works in a terminal.
 2. Install [StGit Revived](https://marketplace.visualstudio.com/items?itemName=cedernaes.stgit-revived) from the VS Code Marketplace.
-3. Open a file of a Git repository, and press `Ctrl+C Ctrl+I`, or run **StGit: Open and Focus the StGit Patch Editor** from the Command Palette.
+3. Open a file of a Git repository, and press <Key command="stgit.open">Ctrl+C Ctrl+I</Key>, or run **StGit: Open and Focus the StGit Patch Editor** from the Command Palette.
 4. If the branch has no stack yet, the window offers to initialize it. Click the arrow next to "Initialize this branch for StGit".
 
-In the StGit window, press `h` to list every command it has.
+In the StGit window, press <Key command="stgit.help">h</Key> to list every command it has.
 
 ## Your first patch
 
 1. Change a file and save it. The change appears under **Work Tree**.
-2. Press `c`. An editor opens below the StGit window, with room for the commit message.
-3. Write the message and press `Ctrl+Enter`. The patch is created, with your changes in it.
-4. Change something else, put the cursor on the patch, and press `r` to add the change to it.
+2. Press <Key command="stgit.createPatch">c</Key>. An editor opens below the StGit window, with room for the commit message.
+3. Write the message and press <Key command="stgit.submitComment">Ctrl+C Ctrl+C or Ctrl+Enter</Key>. The patch is created, with your changes in it.
+4. Change something else, put the cursor on the patch, and press <Key command="stgit.refresh">r</Key> to add the change to it.
 
 ## The guide
 
