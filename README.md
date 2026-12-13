@@ -32,6 +32,7 @@ While the StGit window is open, it follows the repository of the active file, in
 | **Right** / **Left**                            | Enter a section at its first file, expanding it if needed, or return to its heading.                                                         |
 | **Space** / **Enter**                           | Expand or collapse the focused heading without moving. **Enter** on a file opens it.                                                         |
 | **Home** / **End**, **Page Up** / **Page Down** | Jump or page within the current level.                                                                                                       |
+| `{` / `}`                                       | Move to the start of the previous or next group: history, applied, Index, Work Tree, unapplied or hidden.                                    |
 | `m` / `u`                                       | Mark or unmark the current patch and advance, even if its mark didn't change. Skip non-patch rows and wrap from the last patch to the first. |
 | `Ctrl+R`                                        | Toggle Review mode.                                                                                                                          |
 

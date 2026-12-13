@@ -1920,6 +1920,59 @@ suite("StGit webview", () => {
         }
     });
 
+    test("{ and } move to the start of the previous and next groups of rows", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, messages } = webview;
+        const row = { title: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/groups",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:b", path: "b.ts" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:one", kind: "H" },
+                { ...row, id: "H:two", kind: "H" },
+                { ...row, id: "P:a", kind: "+", status: "+" },
+                { ...row, id: "P:b", kind: "+", status: ">", expanded: true, files: [{ path: "b.ts", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }] },
+                { ...row, id: "I:", kind: "I" },
+                { ...row, id: "W:", kind: "W" },
+                { ...row, id: "P:c", kind: "-", status: "-" },
+                { ...row, id: "P:d", kind: "-", status: "-" },
+                { ...row, id: "P:hidden", kind: "-", status: "!" },
+            ],
+        };
+        // Presses each key and waits for the cursor to reach the row given after it
+        const press = async (...steps: ["{" | "}", string][]) => {
+            for (const [key, expected] of steps) {
+                pressKey(dom, key, { shiftKey: true });
+                await until(() => webview.selectedRow()?.dataset.patchId === expected && !webview.selectedRow()?.dataset.path);
+            }
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            webview.selectedRow()?.focus();
+            // From a file, to the start of its group
+            await press(["{", "P:a"]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:a", selectionVersion: 1 });
+            await press(["{", "H:one"]);
+            const sent = messages.length;
+            await press(["{", "H:one"]);
+            assert.strictEqual(messages.length, sent, "there is no group above the first");
+            await press(["}", "P:a"], ["}", "I:"], ["}", "W:"], ["}", "P:c"], ["}", "P:hidden"], ["}", "P:hidden"]);
+            assert.strictEqual(messages.length, sent + 5, "there is no group below the last");
+            await press(["{", "P:c"], ["{", "W:"]);
+        } finally {
+            dom.window.close();
+        }
+    });
+
     test("paging moves and scrolls by a page without changing levels", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, view, messages } = webview;

@@ -233,6 +233,40 @@ export function App() {
                 }
                 return;
             }
+            // `{` and `}` move to the start of the group of rows, as in Vim. Alt or Ctrl+Alt type them on some keyboards.
+            if (
+                (event.key === "{" || event.key === "}") &&
+                !event.defaultPrevented &&
+                !event.isComposing &&
+                !event.metaKey &&
+                (!event.ctrlKey || event.altKey) &&
+                event.target instanceof HTMLTableRowElement &&
+                event.target.dataset.row
+            ) {
+                event.preventDefault();
+                const headings = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")].filter((row) => !isFileLevelRow(row));
+                const current = headings.findIndex((row) => row.dataset.patchId === selectedRef.current.patchId);
+                if (current < 0) {
+                    return;
+                }
+                const groupStart = (index: number): number => (index > 0 && headings[index - 1].dataset.group === headings[index].dataset.group ? groupStart(index - 1) : index);
+                const start = groupStart(current);
+                // `{` goes from a file, or from below the start of the group, to the start of the group, else to that of the one above
+                const target =
+                    event.key === "}"
+                        ? headings.findIndex((row, index) => index > current && row.dataset.group !== headings[current].dataset.group)
+                        : start < current || isFileLevelRow(event.target)
+                          ? start
+                          : start > 0
+                            ? groupStart(start - 1)
+                            : -1;
+                const next = headings[target];
+                if (next) {
+                    choose({ patchId: next.dataset.patchId! }, next);
+                    next.scrollIntoView({ block: "nearest" });
+                }
+                return;
+            }
             if (
                 event.defaultPrevented ||
                 event.isComposing ||
@@ -510,12 +544,15 @@ const PatchSection = memo(function PatchSection({ patch, selected, choose }: { p
 const PatchRow = memo(
     function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
         const section = patch.kind === "H" ? "history" : patch.kind === "+" ? "applied" : patch.kind === "-" ? "popped" : patch.kind === "I" ? "index" : "work-tree";
+        // The rows that `{` and `}` move between
+        const group = patch.status === "!" ? "hidden" : section;
         const description = rowDescription(patch);
         const noMessage = hasNoMessage(patch);
         return (
             <tr
                 data-row="true"
                 data-patch-id={patch.id}
+                data-group={group}
                 data-expanded={patch.expanded}
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
                 tabIndex={isSelected ? 0 : -1}
