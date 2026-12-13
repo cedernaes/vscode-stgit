@@ -1621,7 +1621,8 @@ class StGitDoc {
                     await run("git", ["restore", "--", change.path]);
                 }
             } else {
-                const files = patch.deltas.map((d) => d.path);
+                // Untracked files are left alone, as `git restore` would refuse them all
+                const files = patch.deltas.filter((d) => d.kind !== "O").map((d) => d.path);
                 if (!files.length || !(await confirmRevert(`Revert all changes in the work tree, to ${files.length === 1 ? "1 file" : `${files.length} files`}?`))) {
                     return;
                 }

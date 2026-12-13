@@ -123,4 +123,19 @@ suite("The StGit window", function () {
         assert.deepStrictEqual(await answering(undefined, "stgit.revertChanges"), ["Revert the staged changes to new.txt? It is a new file, so it will be deleted."]);
         assert.strictEqual(await fs.readFile(path.join(dir, "new.txt"), "utf8"), "new\n");
     });
+
+    test("reverts the whole work tree while untracked files are shown, and leaves them alone", async () => {
+        await fs.writeFile(path.join(dir, "file.txt"), "changed\n");
+        await fs.writeFile(path.join(dir, "untracked.txt"), "untracked\n");
+        await vscode.commands.executeCommand("stgit.toggleShowingUnknown");
+        try {
+            await moveCursor({ patchId: "W:", path: "untracked.txt" });
+            await moveCursor({ patchId: "W:" });
+            assert.deepStrictEqual(await answering("Revert", "stgit.revertChanges"), ["Revert all changes in the work tree, to 1 file?"]);
+            assert.strictEqual(await fs.readFile(path.join(dir, "file.txt"), "utf8"), "content\n");
+            assert.strictEqual(await fs.readFile(path.join(dir, "untracked.txt"), "utf8"), "untracked\n");
+        } finally {
+            await vscode.commands.executeCommand("stgit.toggleShowingUnknown");
+        }
+    });
 });
