@@ -67,6 +67,12 @@ export interface StGitViewState {
     review: { patchId: string; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | null;
     // Number of files per row id; kept apart from the rows so that a new count does not redraw a row
     fileCounts: Record<string, number>;
+    // What the View menu shows as checked
+    view?: StGitViewOptions;
+}
+
+export interface StGitViewOptions {
+    unknownFiles: boolean;
 }
 
 export interface StGitNavigation {
@@ -89,6 +95,7 @@ export const STGIT_WEBVIEW_COMMANDS = [
     "stgit.unmarkPatch",
     "stgit.initializeBranch",
     "stgit.repair",
+    "stgit.toggleShowingUnknown",
 ] as const;
 export type StGitWebviewCommand = (typeof STGIT_WEBVIEW_COMMANDS)[number];
 
@@ -252,7 +259,8 @@ export function reconcileStGitViewState(previous: StGitViewState | null, incomin
     const totals = incoming.review?.totals && reuseUnchanged(previous.review?.totals, incoming.review.totals);
     const review = previous.review && incoming.review ? reuseUnchanged(previous.review, { ...incoming.review, ...(totals && { totals }) }) : incoming.review;
     const fileCounts = reuseUnchanged(previous.fileCounts, incoming.fileCounts);
-    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, review, fileCounts });
+    const view = incoming.view && reuseUnchanged(previous.view, incoming.view);
+    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, review, fileCounts, ...(view && { view }) });
 }
 
 export function stgitWebviewHtml(webview: vscode.Webview, assets: { script: vscode.Uri; style: vscode.Uri }): string {

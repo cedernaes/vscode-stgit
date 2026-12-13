@@ -1,7 +1,7 @@
-import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Eye, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
-import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewCommand, StGitWebviewState } from "@/stgit-webview";
+import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewOptions, StGitViewRow, StGitViewState, StGitWebviewCommand, StGitWebviewState } from "@/stgit-webview";
 import { fileName, fileStatus, hasNoMessage, isSubmodule, rowDescription } from "./describe";
 import { api } from "./vscode-api";
 
@@ -14,6 +14,7 @@ type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation |
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: StGitWebviewCommand) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
+const defaultView: StGitViewOptions = { unknownFiles: false };
 // The counts reach their cells through a context, so that new counts redraw those cells and nothing else
 const FileCounts = createContext(noFileCounts);
 
@@ -364,6 +365,7 @@ export function App() {
                 loading={state?.loading ?? false}
                 notice={state?.notice ?? ""}
                 noticeCommand={state?.noticeCommand ?? ""}
+                view={state?.view ?? defaultView}
             />
             <FileCounts.Provider value={state?.fileCounts ?? noFileCounts}>
                 <PatchTable rows={state?.rows} selected={selected} choose={choose} />
@@ -390,7 +392,8 @@ const ViewHeader = memo(function ViewHeader({
     loading,
     notice,
     noticeCommand,
-}: Pick<StGitViewState, "branch" | "submodule" | "loading" | "notice" | "noticeCommand">) {
+    view,
+}: Pick<StGitViewState, "branch" | "submodule" | "loading" | "notice" | "noticeCommand"> & { view: StGitViewOptions }) {
     return (
         <>
             <header>
@@ -408,6 +411,7 @@ const ViewHeader = memo(function ViewHeader({
                     <button className="tool optional" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
                         <Plus size={17} />
                     </button>
+                    <ViewMenu view={view} />
                     <button className="tool" title="StGit commands (h)" aria-label="StGit commands" onClick={() => command("stgit.help")}>
                         <Ellipsis size={17} />
                     </button>
@@ -428,6 +432,69 @@ const ViewHeader = memo(function ViewHeader({
                 </div>
             )}
         </>
+    );
+});
+
+// The options of what the window shows, each with the keys that toggle it
+const viewOptions: { option: keyof StGitViewOptions; label: string; keys: string; command: StGitWebviewCommand }[] = [
+    { option: "unknownFiles", label: "Unknown files", keys: "t u", command: "stgit.toggleShowingUnknown" },
+];
+
+// A menu of the view options, which stays open while they are toggled, and closes when the focus leaves it
+const ViewMenu = memo(function ViewMenu({ view }: { view: StGitViewOptions }) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const container = useRef<HTMLDivElement>(null);
+    const items = () => [...(container.current?.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]") ?? [])];
+    useEffect(() => {
+        if (menuOpen) {
+            items()[0]?.focus();
+        }
+    }, [menuOpen]);
+    const close = () => {
+        setMenuOpen(false);
+        container.current?.querySelector<HTMLElement>(".tool")?.focus();
+    };
+    return (
+        <div
+            className="view-menu"
+            ref={container}
+            onBlur={(event) => {
+                if (!container.current?.contains(event.relatedTarget as Node | null)) {
+                    setMenuOpen(false);
+                }
+            }}
+        >
+            <button className="tool" title="View options" aria-label="View options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+                <Eye size={17} />
+            </button>
+            {menuOpen && (
+                <div
+                    className="menu"
+                    role="menu"
+                    aria-label="View options"
+                    onKeyDown={(event) => {
+                        const all = items();
+                        const current = all.indexOf(event.target as HTMLElement);
+                        if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            close();
+                        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                            event.preventDefault();
+                            all[(current + (event.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+                        }
+                    }}
+                >
+                    {viewOptions.map(({ option, label, keys, command: toggle }) => (
+                        <button key={option} role="menuitemcheckbox" aria-checked={view[option]} tabIndex={-1} onClick={() => command(toggle)}>
+                            <span className="check">{view[option] && <Check size={14} />}</span>
+                            <span className="label">{label}</span>
+                            <kbd>{keys}</kbd>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
     );
 });
 

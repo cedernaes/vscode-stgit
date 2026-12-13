@@ -1485,9 +1485,51 @@ suite("StGit webview", () => {
                 fileCounts: {},
                 rows: [],
             });
-            await until(() => document.querySelectorAll("header button").length === 4);
+            await until(() => document.querySelectorAll("header button").length === 5);
             assert.deepStrictEqual(hiddenButtons(600), []);
             assert.deepStrictEqual(hiddenButtons(340), ["Reload status", "Refresh patch", "New patch"]);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("the View menu shows the view options, toggles them and closes on Escape", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, messages } = webview;
+        const button = () => document.querySelector<HTMLButtonElement>('header button[aria-label="View options"]');
+        const menu = () => document.querySelector("[role=menu]");
+        try {
+            webview.render({
+                branch: "feature/view",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [],
+                view: { unknownFiles: true },
+            });
+            await until(() => !!button());
+            assert.strictEqual(menu(), null);
+            button()!.click();
+            await until(() => !!menu());
+            assert.strictEqual(button()!.getAttribute("aria-expanded"), "true");
+            const items = [...document.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]")];
+            assert.deepStrictEqual(
+                items.map((item) => [item.querySelector(".label")?.textContent, item.querySelector("kbd")?.textContent, item.getAttribute("aria-checked")]),
+                [["Unknown files", "t u", "true"]],
+            );
+            await until(() => document.activeElement === items[0]);
+            items[0].click();
+            assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.toggleShowingUnknown" });
+            assert.ok(menu(), "the menu stays open, for the next option");
+            items[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await until(() => !menu());
+            assert.strictEqual(document.activeElement, button());
         } finally {
             dom.window.close();
         }
@@ -2067,7 +2109,7 @@ suite("StGit webview", () => {
         const survival = {
             saved: ["selected", "selectedRef", "selectionVersion"],
             host: ["state", "currentState"],
-            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion", "menuOpen", "container"],
         };
         const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
         const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

@@ -602,6 +602,7 @@ class StGitDoc {
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
+            view: { unknownFiles: this.unknownFilesVisible },
         };
     }
     private updateConfiguration(opt: { reload: boolean }) {
