@@ -1278,13 +1278,8 @@ class StGitDoc {
         this.newUpstream = false;
         this.reload();
     }
+    // Uncommitted changes come along to the other branch. Git refuses to switch if they would be overwritten.
     async switchBranch() {
-        const indexDeltas = this.index.deltas.filter((d) => !d.isSubmodule);
-        const workTreeDeltas = this.workTree.deltas.filter((d) => !d.isSubmodule);
-        if (indexDeltas.length || workTreeDeltas.length) {
-            info("Work tree and index must be clean to switch branch");
-            return;
-        }
         const create = "$(plus) Create new branch";
         const branches = await run("git", ["branch"]).then<string[]>((s) => {
             return s.split("\n").map((s) => s.replace(/^[*+]/, "").trim());

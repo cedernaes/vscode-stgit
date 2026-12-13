@@ -60,6 +60,23 @@ suite("The StGit window", function () {
         return asked;
     }
 
+    // Runs a command, picking from the quick pick it shows as a test can't, and returns the items it offered
+    async function picking(pick: (items: string[]) => string | undefined, command: string): Promise<string[]> {
+        const window = vscode.window as { showQuickPick: (items: unknown, ...rest: unknown[]) => Thenable<unknown> };
+        const showQuickPick = window.showQuickPick;
+        let offered: string[] = [];
+        window.showQuickPick = async (items) => {
+            offered = (await items) as string[];
+            return pick(offered);
+        };
+        try {
+            await vscode.commands.executeCommand(command);
+        } finally {
+            window.showQuickPick = showQuickPick;
+        }
+        return offered;
+    }
+
     suiteSetup(async () => {
         await vscode.commands.executeCommand("workbench.action.closeAllEditors");
         await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{}] });
@@ -152,6 +169,21 @@ suite("The StGit window", function () {
             await assert.rejects(fs.access(file));
         } finally {
             await vscode.commands.executeCommand("stgit.toggleShowingUnknown");
+        }
+    });
+
+    test("switches to another branch with the uncommitted changes", async () => {
+        const branch = run("git", "branch", "--show-current").trim();
+        run("git", "branch", "other");
+        try {
+            await fs.writeFile(path.join(dir, "file.txt"), "changed\n");
+            await moveCursor({ patchId: "W:", path: "file.txt" });
+            await picking(() => "other", "stgit.switchBranch");
+            assert.strictEqual(run("git", "branch", "--show-current").trim(), "other");
+            assert.strictEqual(await fs.readFile(path.join(dir, "file.txt"), "utf8"), "changed\n");
+        } finally {
+            run("git", "switch", "-q", "--discard-changes", branch);
+            run("git", "branch", "-q", "-D", "other");
         }
     });
 });

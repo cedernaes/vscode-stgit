@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Switching branches with `Shift+B` takes uncommitted changes along to the other branch. It used to refuse while there were any. Git still refuses if the changes would be overwritten.
+
 ### Fixed
 
 - Hidden patches are now listed with the unapplied patches, below the Work Tree. They used to be treated as applied, so the last hidden patch was taken for the top patch, and pop, commit and refresh acted on hidden patches.
