@@ -89,6 +89,19 @@ export function pop(): string[] {
     return ["pop"];
 }
 
+export function pushCount(count: number): string[] {
+    return ["push", "-n", String(count)];
+}
+
+// Pushes every unapplied patch that isn't hidden
+export function pushAll(): string[] {
+    return ["push", "-a"];
+}
+
+export function popCount(count: number): string[] {
+    return ["pop", "-n", String(count)];
+}
+
 export function pushPatches(patches: string[]): string[] {
     return ["push", "--", ...patches];
 }

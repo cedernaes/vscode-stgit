@@ -310,6 +310,16 @@
                 "title": "Pop Current Patch from Stack"
             },
             {
+                "command": "stgit.pushPatchCount",
+                "category": "StGit",
+                "title": "Push a Number of Patches"
+            },
+            {
+                "command": "stgit.popPatchCount",
+                "category": "StGit",
+                "title": "Pop a Number of Patches"
+            },
+            {
                 "command": "stgit.setHistorySize",
                 "category": "StGit",
                 "title": "Set History Size"
@@ -474,6 +484,16 @@
             {
                 "key": "shift+,",
                 "command": "stgit.popCurrentPatch",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+u shift+.",
+                "command": "stgit.pushPatchCount",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+u shift+,",
+                "command": "stgit.popPatchCount",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

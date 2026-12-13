@@ -61,12 +61,12 @@ suite("The StGit window", function () {
     }
 
     // Runs a command, picking from the quick pick it shows as a test can't, and returns the items it offered
-    async function picking(pick: (items: string[]) => string | undefined, command: string | (() => Thenable<unknown>)): Promise<string[]> {
+    async function picking<T = string>(pick: (items: T[]) => T | undefined, command: string | (() => Thenable<unknown>)): Promise<T[]> {
         const window = vscode.window as { showQuickPick: (items: unknown, ...rest: unknown[]) => Thenable<unknown> };
         const showQuickPick = window.showQuickPick;
-        let offered: string[] = [];
+        let offered: T[] = [];
         window.showQuickPick = async (items) => {
-            offered = (await items) as string[];
+            offered = (await items) as T[];
             return pick(offered);
         };
         try {
@@ -234,6 +234,31 @@ suite("The StGit window", function () {
         } finally {
             run("git", "reset", "-q", "--hard");
             run("stg", "delete", "--", "in-a-patch");
+        }
+    });
+
+    test("pushes or pops as many patches as picked", async () => {
+        type Item = vscode.QuickPickItem;
+        run("stg", "new", "-m", "First", "first");
+        run("stg", "new", "-m", "Second", "second");
+        try {
+            await moveCursor({ patchId: "P:second" });
+            const offered = await picking<Item>((items) => items[0], "stgit.popPatchCount");
+            assert.deepStrictEqual(
+                offered.map((item) => [item.label, item.description]),
+                [
+                    ["All 2 patches", "leaving none applied"],
+                    ["1 patch", "leaving first on top"],
+                    ["2 patches", "leaving none applied"],
+                ],
+            );
+            assert.strictEqual(run("stg", "series", "--applied", "--noprefix").trim(), "");
+            await moveCursor({ patchId: "P:second" });
+            await until("the window shows the patches popped", () => view()?.rows.find((row) => row.id === "P:second")?.kind === "-");
+            await picking<Item>((items) => items.find((item) => item.label === "1 patch"), "stgit.pushPatchCount");
+            assert.strictEqual(run("stg", "series", "--applied", "--noprefix").trim(), "first");
+        } finally {
+            run("stg", "delete", "--", "first", "second");
         }
     });
 });

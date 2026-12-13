@@ -1699,6 +1699,37 @@ class StGitDoc {
         await runAndReportErrors("stg", stg.push());
         this.reload();
     }
+    // Pushes or pops as many patches as picked from a list, in which typing a number picks that many
+    async pushOrPopCount(push: boolean) {
+        // The patches that would be pushed or popped, in that order
+        const patches = push ? this.popped.filter((p) => p.seriesStatus !== "!") : this.applied.slice().reverse();
+        if (!patches.length) {
+            info(push ? "There are no patches to push." : "There are no patches to pop.");
+            return;
+        }
+        const count = (n: number) => (n === 1 ? "1 patch" : `${n} patches`);
+        // What is on top afterwards
+        const result = (n: number) => (push ? `up to ${patches[n - 1].label}` : n < patches.length ? `leaving ${patches[n].label} on top` : "leaving none applied");
+        const items = patches.map((_, i) => ({ label: count(i + 1), description: result(i + 1), n: i + 1 }));
+        if (patches.length > 1) {
+            items.unshift({ label: `All ${count(patches.length)}`, description: result(patches.length), n: patches.length });
+        }
+        const picked = await window.showQuickPick(items, { placeHolder: push ? "How many patches to push?" : "How many patches to pop?" });
+        if (!picked) {
+            return;
+        }
+        const all = picked.n === patches.length;
+        if (push && all) {
+            await runAndReportErrors("stg", stg.pushAll());
+        } else if (push) {
+            await runAndReportErrors("stg", stg.pushCount(picked.n));
+        } else if (all) {
+            await runAndReportErrors("stg", stg.popAll());
+        } else {
+            await runAndReportErrors("stg", stg.popCount(picked.n));
+        }
+        this.reload();
+    }
     async setHistorySize() {
         const numStr = await window.showQuickPick(["0", "1", "5", "10", "15", "20", "25", "30", "35", "40"], {
             placeHolder: "Specify Git history size",
@@ -1820,6 +1851,8 @@ class StGitMode {
             cmd("pushOrPopPatches", () => this.stgit?.pushOrPopPatches()),
             cmd("pushNextPatch", () => this.stgit?.pushNextPatch()),
             cmd("popCurrentPatch", () => this.stgit?.popCurrentPatch()),
+            cmd("pushPatchCount", () => this.stgit?.pushOrPopCount(true)),
+            cmd("popPatchCount", () => this.stgit?.pushOrPopCount(false)),
             cmd("movePatchesTo", () => this.stgit?.movePatchesTo()),
             cmd("submitComment", () => this.stgit?.submitComment()),
             cmd("cancel", () => this.stgit?.cancel()),
