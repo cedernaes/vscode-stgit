@@ -247,6 +247,11 @@
                 "title": "Show All StGit Commands"
             },
             {
+                "command": "stgit.openGuide",
+                "category": "StGit",
+                "title": "Open the User Guide"
+            },
+            {
                 "command": "stgit.runStGitCommand",
                 "category": "StGit",
                 "title": "Run a StGit Command"

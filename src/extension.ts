@@ -7,6 +7,7 @@ import { window } from "vscode";
 import { registerStGitConfig } from "./config";
 import { registerDiffMode } from "./diff-mode";
 import { registerDiffProvider } from "./diff-provider";
+import { registerGuide } from "./guide";
 import { MessageEditor } from "./message-editor";
 import { registerStGitMode, stgitWindow } from "./stgit";
 
@@ -75,6 +76,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     registerDiffProvider(context);
     registerDiffMode(context);
     registerStGitMode(context);
+    registerGuide(context);
     log("StGit extension activated");
     return context.extensionMode === vscode.ExtensionMode.Test ? { MessageEditor, stgitWindow } : undefined;
 }

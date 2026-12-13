@@ -459,4 +459,14 @@ suite("The StGit window", function () {
             run("stg", "delete", "--", "applied", "unapplied");
         }
     });
+
+    test("opens the user guide in a panel of its own, once", async () => {
+        const guides = () => allTabs().filter((tab) => tab.input instanceof vscode.TabInputWebview && tab.input.viewType.endsWith("stgitGuide"));
+        await vscode.commands.executeCommand("stgit.openGuide");
+        await until("the guide opens", () => guides().length === 1);
+        assert.strictEqual(guides()[0].label, "StGit Guide");
+        await vscode.commands.executeCommand("stgit.openGuide");
+        assert.strictEqual(guides().length, 1, "opening it again shows the same panel");
+        await vscode.window.tabGroups.close(guides());
+    });
 });
