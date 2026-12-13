@@ -392,4 +392,20 @@ suite("The StGit window", function () {
             run("stg", "delete", "--", "a-patch");
         }
     });
+
+    test("sends the names of patches, and toggles showing them", async () => {
+        run("stg", "new", "-m", "A patch", "a-patch");
+        try {
+            await moveCursor({ patchId: "P:a-patch" });
+            assert.strictEqual(view()?.rows.find((row) => row.id === "P:a-patch")?.name, "a-patch");
+            assert.strictEqual(view()?.rows.find((row) => row.id === "W:")?.name, undefined);
+            assert.strictEqual(view()?.view?.patchNames, false);
+            await vscode.commands.executeCommand("stgit.toggleShowingPatchNames");
+            assert.strictEqual(view()?.view?.patchNames, true);
+            await vscode.commands.executeCommand("stgit.toggleShowingPatchNames");
+            assert.strictEqual(view()?.view?.patchNames, false);
+        } finally {
+            run("stg", "delete", "--", "a-patch");
+        }
+    });
 });

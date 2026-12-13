@@ -38,6 +38,12 @@
                     "description": "Show unknown files in the StGit window. Note: this setting is the startup default; the visibility of unknown files can be toggled dynamically.",
                     "order": 1
                 },
+                "stgit.showPatchNames": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Show the name of each patch in the StGit window, before its description. Note: this setting is the startup default; `t n` toggles it.",
+                    "order": 1
+                },
                 "stgit.stgitExecutable": {
                     "type": "string",
                     "default": "stg",
@@ -237,6 +243,11 @@
                 "command": "stgit.toggleShowingUnknown",
                 "category": "StGit",
                 "title": "Toggle Showing Unknown Files"
+            },
+            {
+                "command": "stgit.toggleShowingPatchNames",
+                "category": "StGit",
+                "title": "Toggle Showing Patch Names"
             },
             {
                 "command": "stgit.repair",
@@ -659,6 +670,11 @@
             {
                 "key": "t u",
                 "command": "stgit.toggleShowingUnknown",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "t n",
+                "command": "stgit.toggleShowingPatchNames",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

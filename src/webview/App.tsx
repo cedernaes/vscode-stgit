@@ -14,7 +14,7 @@ type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation |
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: StGitWebviewCommand) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
-const defaultView: StGitViewOptions = { unknownFiles: false };
+const defaultView: StGitViewOptions = { unknownFiles: false, patchNames: false };
 // The counts reach their cells through a context, so that new counts redraw those cells and nothing else
 const FileCounts = createContext(noFileCounts);
 
@@ -368,7 +368,7 @@ export function App() {
                 view={state?.view ?? defaultView}
             />
             <FileCounts.Provider value={state?.fileCounts ?? noFileCounts}>
-                <PatchTable rows={state?.rows} selected={selected} choose={choose} />
+                <PatchTable rows={state?.rows} selected={selected} choose={choose} patchNames={state?.view?.patchNames ?? false} />
             </FileCounts.Provider>
             {state?.editing && <Composer kind={state.editing.kind} />}
             {state?.review && (
@@ -438,6 +438,7 @@ const ViewHeader = memo(function ViewHeader({
 // The options of what the window shows, each with the keys that toggle it
 const viewOptions: { option: keyof StGitViewOptions; label: string; keys: string; command: StGitWebviewCommand }[] = [
     { option: "unknownFiles", label: "Unknown files", keys: "t u", command: "stgit.toggleShowingUnknown" },
+    { option: "patchNames", label: "Patch names", keys: "t n", command: "stgit.toggleShowingPatchNames" },
 ];
 
 // A menu of the view options, which stays open while they are toggled, and closes when the focus leaves it
@@ -530,12 +531,12 @@ const tableHeading = (
     </thead>
 );
 
-const PatchTable = memo(function PatchTable({ rows, selected, choose }: { rows?: StGitViewRow[]; selected: Selection; choose: Choose }) {
+const PatchTable = memo(function PatchTable({ rows, selected, choose, patchNames }: { rows?: StGitViewRow[]; selected: Selection; choose: Choose; patchNames: boolean }) {
     return (
         <table aria-label="StGit patches and files">
             {tableHeading}
             {rows?.map((patch) => (
-                <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} />
+                <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} patchNames={patchNames} />
             ))}
         </table>
     );
@@ -549,6 +550,7 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.title === next.title &&
         previous.longMessage === next.longMessage &&
         previous.untracked === next.untracked &&
+        previous.name === next.name &&
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&
         previous.empty === next.empty &&
@@ -581,11 +583,11 @@ function FileCount({ patchId }: { patchId: string }) {
     return <td>{useContext(FileCounts)[patchId] || ""}</td>;
 }
 
-const PatchSection = memo(function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
+const PatchSection = memo(function PatchSection({ patch, selected, choose, patchNames }: { patch: StGitViewRow; selected?: Selection; choose: Choose; patchNames: boolean }) {
     const isSelected = !!selected && selected.path === undefined && !selected.emptyList;
     return (
         <tbody className={isSelected && patch.expanded ? "patch-selected" : undefined}>
-            <PatchRow patch={patch} isSelected={isSelected} choose={choose} />
+            <PatchRow patch={patch} isSelected={isSelected} choose={choose} patchNames={patchNames} />
             {patch.expanded &&
                 (patch.files.length ? (
                     patch.files.map((file) => <FileRow key={file.path} patchId={patch.id} file={file} isSelected={selected?.path === file.path} choose={choose} />)
@@ -611,7 +613,7 @@ const PatchSection = memo(function PatchSection({ patch, selected, choose }: { p
 });
 
 const PatchRow = memo(
-    function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
+    function PatchRow({ patch, isSelected, choose, patchNames }: { patch: StGitViewRow; isSelected: boolean; choose: Choose; patchNames: boolean }) {
         const section = patch.kind === "H" ? "history" : patch.kind === "+" ? "applied" : patch.kind === "-" ? "popped" : patch.kind === "I" ? "index" : "work-tree";
         // The rows that `{` and `}` move between
         const group = patch.status === "!" ? "hidden" : section;
@@ -668,6 +670,11 @@ const PatchRow = memo(
                 </td>
                 <td className="symbol">{patch.status}</td>
                 <td className="name">
+                    {patchNames && patch.name !== undefined && (
+                        <span className="patch-name" title={patch.name}>
+                            {patch.name}
+                        </span>
+                    )}
                     {patch.empty && <span className="tag empty">empty</span>}
                     {noMessage && <span className="tag no-message">no message</span>}
                     {description}
@@ -676,7 +683,8 @@ const PatchRow = memo(
             </tr>
         );
     },
-    (previous, next) => previous.choose === next.choose && previous.isSelected === next.isSelected && samePatchHeader(previous.patch, next.patch),
+    (previous, next) =>
+        previous.choose === next.choose && previous.isSelected === next.isSelected && previous.patchNames === next.patchNames && samePatchHeader(previous.patch, next.patch),
 );
 
 const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { patchId: string; file: ViewFile; isSelected: boolean; choose: Choose }) {

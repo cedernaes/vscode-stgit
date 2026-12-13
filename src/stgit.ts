@@ -405,6 +405,7 @@ class StGitDoc {
     private loading = false;
     private disposed = false;
     private unknownFilesVisible = false;
+    private patchNamesVisible = false;
     private monitor: StGitStateMonitor;
     private displayLoads: RepoDisplayLoads;
 
@@ -586,6 +587,7 @@ class StGitDoc {
                 title: patch.title,
                 longMessage: patch.longMessage,
                 untracked: patch instanceof WorkTree ? patch.unknownFilesVisible : undefined,
+                ...(patch.kind === "+" || patch.kind === "-" ? { name: patch.label } : {}),
                 expanded: patch.isExpanded,
                 marked: patch.marked,
                 empty: patch.empty,
@@ -602,12 +604,13 @@ class StGitDoc {
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
-            view: { unknownFiles: this.unknownFilesVisible },
+            view: { unknownFiles: this.unknownFilesVisible, patchNames: this.patchNamesVisible },
         };
     }
     private updateConfiguration(opt: { reload: boolean }) {
         const config = getStGitConfig();
         this.unknownFilesVisible = config.showUnknownFiles;
+        this.patchNamesVisible = config.showPatchNames;
         if (opt.reload) {
             this.reload();
         }
@@ -1823,6 +1826,10 @@ class StGitDoc {
         await runAndReportErrors("stg", stg.uncommit(1));
         this.reload();
     }
+    toggleShowingPatchNames() {
+        this.patchNamesVisible = !this.patchNamesVisible;
+        this.notifyDirty();
+    }
     toggleShowingUnknownFiles() {
         this.unknownFilesVisible = !this.unknownFilesVisible;
         this.reloadIndexAndWorkTree();
@@ -1911,6 +1918,7 @@ class StGitMode {
             cmd("toggleExpand", () => this.stgit?.toggleExpand()),
             cmd("toggleChanges", () => this.stgit?.toggleChanges()),
             cmd("toggleShowingUnknown", () => this.stgit?.toggleShowingUnknownFiles()),
+            cmd("toggleShowingPatchNames", () => this.stgit?.toggleShowingPatchNames()),
             cmd("createPatch", () => this.stgit?.createPatch()),
             cmd("newPatch", () => this.stgit?.newPatch()),
             cmd("pushOrPopPatches", () => this.stgit?.pushOrPopPatches()),

@@ -1008,7 +1008,7 @@ suite("StGit webview", () => {
         const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
         const shortcuts: { key: string; command: string }[] = manifest.contributes.keybindings;
         const keys = Object.fromEntries(shortcuts.filter((binding) => binding.key.startsWith("t")).map((binding) => [binding.key, binding.command]));
-        assert.deepStrictEqual(keys, { "t u": "stgit.toggleShowingUnknown" });
+        assert.deepStrictEqual(keys, { "t u": "stgit.toggleShowingUnknown", "t n": "stgit.toggleShowingPatchNames" });
     });
 
     test("Escape cancels the webview composer without invoking patch actions", () => {
@@ -1511,7 +1511,7 @@ suite("StGit webview", () => {
                 review: null,
                 fileCounts: {},
                 rows: [],
-                view: { unknownFiles: true },
+                view: { unknownFiles: true, patchNames: false },
             });
             await until(() => !!button());
             assert.strictEqual(menu(), null);
@@ -1521,7 +1521,10 @@ suite("StGit webview", () => {
             const items = [...document.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]")];
             assert.deepStrictEqual(
                 items.map((item) => [item.querySelector(".label")?.textContent, item.querySelector("kbd")?.textContent, item.getAttribute("aria-checked")]),
-                [["Unknown files", "t u", "true"]],
+                [
+                    ["Unknown files", "t u", "true"],
+                    ["Patch names", "t n", "false"],
+                ],
             );
             await until(() => document.activeElement === items[0]);
             items[0].click();
@@ -1532,6 +1535,44 @@ suite("StGit webview", () => {
             assert.strictEqual(document.activeElement, button());
         } finally {
             dom.window.close();
+        }
+    });
+
+    test("shows the names of patches before their descriptions while the view option is on", async () => {
+        const webview = await openWebview(undefined);
+        const { document } = webview;
+        const row = { marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const state = (patchNames: boolean): StGitViewState => ({
+            branch: "feature/names",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:a-patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:commit", kind: "H", title: "A commit" },
+                { ...row, id: "P:a-patch", kind: "+", status: ">", title: "A patch", name: "a-patch" },
+                { ...row, id: "W:", kind: "W", title: "" },
+            ],
+            view: { unknownFiles: false, patchNames },
+        });
+        const names = () => [...document.querySelectorAll(".patch-name")].map((name) => [name.closest("tr")?.dataset.patchId, name.textContent, name.getAttribute("title")]);
+        try {
+            webview.render(state(false));
+            await until(() => !!webview.selectedRow());
+            assert.deepStrictEqual(names(), []);
+            webview.render(state(true));
+            await until(() => names().length > 0);
+            assert.deepStrictEqual(names(), [["P:a-patch", "a-patch", "a-patch"]]);
+            assert.strictEqual(document.querySelector('tr[data-patch-id="P:a-patch"] .name')?.textContent, "a-patchA patch");
+            webview.render(state(false));
+            await until(() => names().length === 0);
+        } finally {
+            webview.dom.window.close();
         }
     });
 

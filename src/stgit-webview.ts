@@ -46,6 +46,8 @@ export interface StGitViewRow {
     longMessage?: boolean;
     // The Work Tree also lists untracked files
     untracked?: boolean;
+    // The name of a patch
+    name?: string;
     expanded: boolean;
     marked: boolean;
     empty: boolean;
@@ -73,6 +75,7 @@ export interface StGitViewState {
 
 export interface StGitViewOptions {
     unknownFiles: boolean;
+    patchNames: boolean;
 }
 
 export interface StGitNavigation {
@@ -96,6 +99,7 @@ export const STGIT_WEBVIEW_COMMANDS = [
     "stgit.initializeBranch",
     "stgit.repair",
     "stgit.toggleShowingUnknown",
+    "stgit.toggleShowingPatchNames",
 ] as const;
 export type StGitWebviewCommand = (typeof STGIT_WEBVIEW_COMMANDS)[number];
 
