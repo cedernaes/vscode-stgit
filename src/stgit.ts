@@ -35,7 +35,7 @@ import {
     stgitWebviewHtml,
 } from "./stgit-webview";
 import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
-import { run, runAndReportErrors, runCommand } from "./util";
+import { run, runAndReportErrors, runCommand, runShellCommand, shellQuote } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
 
@@ -1754,6 +1754,44 @@ class StGitDoc {
         }
         this.reload();
     }
+    // Runs a command line that the user writes, which starts as StGit, or for Git, as git, with the names, or for Git
+    // the commit IDs, of the marked patches or the one at the cursor
+    async runCommandLine(git: boolean, output: vscode.OutputChannel) {
+        const marked = this.patches.filter((p) => p.marked);
+        const patches = marked.length ? marked : this.curPatch && ["+", "-", "H"].includes(this.curPatch.kind) ? [this.curPatch] : [];
+        const words = patches.map((p) => shellQuote(git || p.kind === "H" ? p.commitSha! : p.label));
+        const program = git ? "git" : "stg";
+        // As stgit.el does, so that a name that starts with `-` isn't read as an option
+        const value = [program, ...(words.some((word) => word.startsWith("-")) ? ["--"] : []), ...words].join(" ") + (words.length ? "" : " ");
+        const commandLine = await window.showInputBox({
+            prompt: git ? "A Git command to run in the repository" : "A StGit command to run in the repository",
+            value,
+            valueSelection: [program.length + 1, program.length + 1],
+        });
+        if (!commandLine?.trim()) {
+            return;
+        }
+        // A leading `stg` or `git` runs the executable that the settings name
+        const config = getStGitConfig();
+        const resolved = commandLine.replace(/^\s*(stg|git)(?=\s|$)/, (_, name) => shellQuote(name === "git" ? config.gitExecutable : config.stgitExecutable));
+        output.appendLine(`$ ${commandLine}`);
+        let printed = false;
+        const result = await runShellCommand(resolved, this.repo.topLevelDir, (text) => {
+            printed = true;
+            output.append(text);
+        });
+        if (result.ecode !== 0) {
+            output.appendLine(`[exit code ${result.ecode}]`);
+            void window.showErrorMessage(errorLine(result.stderr) || `${commandLine} failed with exit code ${result.ecode}`, "Show Output").then((choice) => {
+                if (choice) {
+                    output.show(true);
+                }
+            });
+        } else if (printed) {
+            output.show(true);
+        }
+        this.reload();
+    }
     async setHistorySize() {
         const numStr = await window.showQuickPick(["0", "1", "5", "10", "15", "20", "25", "30", "35", "40"], {
             placeHolder: "Specify Git history size",
@@ -1823,6 +1861,8 @@ class StGitMode {
     static instance: StGitMode | null;
 
     stgit: StGitDoc | null = null;
+    // What the commands that the user runs with `!` print
+    private readonly commandOutput = window.createOutputChannel("StGit Command");
     // Whether the next "ready" from the webview should pull keyboard focus into it
     private focusWhenReady = true;
     // The Vite dev server that serves the webview in the Extension Development Host, if any
@@ -1902,6 +1942,8 @@ class StGitMode {
             cmd("hardUndo", () => this.stgit?.hardUndo()),
             cmd("redo", () => this.stgit?.redo()),
             cmd("help", () => this.stgit?.help()),
+            cmd("runStGitCommand", () => this.stgit?.runCommandLine(false, this.commandOutput)),
+            cmd("runGitCommand", () => this.stgit?.runCommandLine(true, this.commandOutput)),
             cmd("navigateToParent", () => this.stgit?.navigateToParent()),
             workspace.onDidSaveTextDocument(() => {
                 this.stgit?.reloadIndexAndWorkTree();
@@ -1917,6 +1959,7 @@ class StGitMode {
         this.repositoryFollower.cancel();
         this.stgit?.dispose();
         this.stgit = null;
+        this.commandOutput.dispose();
         StGitMode.instance = null;
     }
     private async openStgit() {

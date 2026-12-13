@@ -219,6 +219,16 @@
                 "title": "Show All StGit Commands"
             },
             {
+                "command": "stgit.runStGitCommand",
+                "category": "StGit",
+                "title": "Run a StGit Command"
+            },
+            {
+                "command": "stgit.runGitCommand",
+                "category": "StGit",
+                "title": "Run a Git Command"
+            },
+            {
                 "command": "stgit.toggleExpand",
                 "category": "StGit",
                 "title": "Toggle Expand"
@@ -629,6 +639,16 @@
             {
                 "key": "h",
                 "command": "stgit.help",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "shift+1",
+                "command": "stgit.runStGitCommand",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+u shift+1",
+                "command": "stgit.runGitCommand",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

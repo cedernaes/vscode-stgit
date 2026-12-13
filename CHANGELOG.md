@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press `Ctrl+U >` or `Ctrl+U <` to push or pop several patches at once, or all of them. Pick how many from a list, or type the number.
 - Press `{` or `}` to move to the start of the previous or next group of rows: history, applied, Index, Work Tree, unapplied or hidden.
 - Press `d r` to see one diff of a range of patches: mark the first patch with `m`, move to the last one, and press `d r`.
+- Press `!` to run a StGit command, or `Ctrl+U !` for a Git command. The command starts with the names of the marked patches, or of the patch at the cursor (for Git, their commit IDs). Its output is in the "StGit Command" output.
 
 ### Changed
 

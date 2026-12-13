@@ -79,6 +79,23 @@ suite("The StGit window", function () {
         return offered;
     }
 
+    // Runs a command, typing in the input box it shows as a test can't, and returns the options it showed the box with
+    async function typing(type: (options: vscode.InputBoxOptions) => string | undefined, command: string): Promise<vscode.InputBoxOptions | undefined> {
+        const window = vscode.window as { showInputBox: (options?: vscode.InputBoxOptions) => Thenable<string | undefined> };
+        const showInputBox = window.showInputBox;
+        let shown: vscode.InputBoxOptions | undefined;
+        window.showInputBox = async (options) => {
+            shown = options;
+            return type(options ?? {});
+        };
+        try {
+            await vscode.commands.executeCommand(command);
+        } finally {
+            window.showInputBox = showInputBox;
+        }
+        return shown;
+    }
+
     suiteSetup(async () => {
         await vscode.commands.executeCommand("workbench.action.closeAllEditors");
         await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{}] });
@@ -338,6 +355,41 @@ suite("The StGit window", function () {
                     .split("\n")
                     .filter((name) => name),
             );
+        }
+    });
+
+    test("runs a StGit command that starts with the name of the patch at the cursor", async () => {
+        run("stg", "new", "-m", "Old name", "old-name");
+        try {
+            await moveCursor({ patchId: "P:old-name" });
+            const shown = await typing((options) => options.value!.replace("stg ", "stg rename ") + " new-name", "stgit.runStGitCommand");
+            assert.strictEqual(shown?.value, "stg old-name");
+            assert.deepStrictEqual(shown?.valueSelection, [4, 4]);
+            assert.strictEqual(run("stg", "series", "--noprefix").trim(), "new-name");
+        } finally {
+            run("stg", "delete", "--", run("stg", "series", "--noprefix").trim());
+        }
+    });
+
+    test("starts a Git command with the commit ID of the patch, and reports a command that fails", async () => {
+        run("stg", "new", "-m", "A patch", "a-patch");
+        const window = vscode.window as { showErrorMessage: (message: string, ...rest: unknown[]) => Thenable<unknown> };
+        const showErrorMessage = window.showErrorMessage;
+        const errors: string[] = [];
+        window.showErrorMessage = async (message) => {
+            errors.push(message);
+            return undefined;
+        };
+        try {
+            await moveCursor({ patchId: "P:a-patch" });
+            const shown = await typing(() => undefined, "stgit.runGitCommand");
+            assert.strictEqual(shown?.value, `git ${run("stg", "id", "a-patch").trim()}`);
+            await typing(() => "stg no-such-command", "stgit.runStGitCommand");
+            assert.strictEqual(errors.length, 1);
+            assert.match(errors[0], /^error: .*no-such-command/);
+        } finally {
+            window.showErrorMessage = showErrorMessage;
+            run("stg", "delete", "--", "a-patch");
         }
     });
 });
