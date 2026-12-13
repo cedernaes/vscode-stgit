@@ -43,6 +43,23 @@ suite("The StGit window", function () {
         await until(`the cursor is on ${JSON.stringify(selection)}`, () => view()?.selected.patchId === selection.patchId && view()?.selected.path === selection.path);
     }
 
+    // Runs a command, answering the modal questions it asks, which a test can't click, and returns the questions
+    async function answering(answer: string | undefined, command: string): Promise<string[]> {
+        const window = vscode.window as { showWarningMessage: (message: string, ...rest: unknown[]) => Thenable<unknown> };
+        const showWarningMessage = window.showWarningMessage;
+        const asked: string[] = [];
+        window.showWarningMessage = async (message) => {
+            asked.push(message);
+            return answer;
+        };
+        try {
+            await vscode.commands.executeCommand(command);
+        } finally {
+            window.showWarningMessage = showWarningMessage;
+        }
+        return asked;
+    }
+
     suiteSetup(async () => {
         await vscode.commands.executeCommand("workbench.action.closeAllEditors");
         await vscode.commands.executeCommand("vscode.setEditorLayout", { orientation: 0, groups: [{}] });
@@ -87,5 +104,23 @@ suite("The StGit window", function () {
         await vscode.commands.executeCommand("stgit.revertChanges");
         assert.strictEqual(await fs.readFile(file, "utf8"), "staged, then edited\n");
         assert.strictEqual(run("git", "show", ":file.txt"), "staged\n");
+    });
+
+    test("asks before reverting a file, and reverts it only if told to", async () => {
+        const file = path.join(dir, "file.txt");
+        await fs.writeFile(file, "changed\n");
+        await moveCursor({ patchId: "W:", path: "file.txt" });
+        assert.deepStrictEqual(await answering(undefined, "stgit.revertChanges"), ["Revert the changes to file.txt?"]);
+        assert.strictEqual(await fs.readFile(file, "utf8"), "changed\n");
+        assert.deepStrictEqual(await answering("Revert", "stgit.revertChanges"), ["Revert the changes to file.txt?"]);
+        assert.strictEqual(await fs.readFile(file, "utf8"), "content\n");
+    });
+
+    test("says that reverting a new staged file deletes it", async () => {
+        await fs.writeFile(path.join(dir, "new.txt"), "new\n");
+        run("git", "add", "new.txt");
+        await moveCursor({ patchId: "I:", path: "new.txt" });
+        assert.deepStrictEqual(await answering(undefined, "stgit.revertChanges"), ["Revert the staged changes to new.txt? It is a new file, so it will be deleted."]);
+        assert.strictEqual(await fs.readFile(path.join(dir, "new.txt"), "utf8"), "new\n");
     });
 });

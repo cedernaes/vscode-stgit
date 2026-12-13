@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hidden patches are now listed with the unapplied patches, below the Work Tree. They used to be treated as applied, so the last hidden patch was taken for the top patch, and pop, commit and refresh acted on hidden patches.
 - Reverting changes with `U` is safer:
     - Reverting a staged file no longer throws away the changes to it that weren't staged. If there are any, `U` reverts nothing and says so.
+    - `U` asks first, and says what will be lost.
 
 ## [2.5.0] - 2026-12-15
 

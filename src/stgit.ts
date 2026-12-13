@@ -376,6 +376,11 @@ export class History extends Patch {
     }
 }
 
+// Reverted changes were never in a commit, so neither StGit nor Git can bring them back
+async function confirmRevert(question: string): Promise<boolean> {
+    return (await window.showWarningMessage(question, { modal: true, detail: "This can't be undone." }, "Revert")) === "Revert";
+}
+
 class StGitDoc {
     private readonly mutations = new MutationGate(
         () => {
@@ -1592,17 +1597,34 @@ class StGitDoc {
                 info(`Nothing was reverted: ${which} also ${edited.length === 1 ? "has" : "have"} unstaged changes. Revert or stage those first.`);
                 return;
             }
+            const question = !change
+                ? `Revert all staged changes, to ${files.length === 1 ? "1 file" : `${files.length} files`}?`
+                : change.kind === "A"
+                  ? `Revert the staged changes to ${change.path}? It is a new file, so it will be deleted.`
+                  : `Revert the staged changes to ${change.path}?`;
+            if (!(await confirmRevert(question))) {
+                return;
+            }
             await run("git", ["restore", "-WS", "--", ...files]);
         } else if (patch?.kind === "W") {
             if (change) {
                 if (change.conflict) {
+                    if (!(await confirmRevert(`Merge ${change.path} again? Your changes to its conflicts will be lost.`))) {
+                        return;
+                    }
                     // Redo index merge
                     await run("git", ["checkout", "-m", change.path]);
                 } else {
+                    if (!(await confirmRevert(`Revert the changes to ${change.path}?`))) {
+                        return;
+                    }
                     await run("git", ["restore", "--", change.path]);
                 }
             } else {
                 const files = patch.deltas.map((d) => d.path);
+                if (!files.length || !(await confirmRevert(`Revert all changes in the work tree, to ${files.length === 1 ? "1 file" : `${files.length} files`}?`))) {
+                    return;
+                }
                 await run("git", ["restore", "--", ...files]);
             }
         }
