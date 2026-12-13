@@ -44,13 +44,13 @@ suite("The StGit window", function () {
     }
 
     // Runs a command, answering the modal questions it asks, which a test can't click, and returns the questions
-    async function answering(answer: string | undefined, command: string): Promise<string[]> {
+    async function answering(answer: string | undefined | ((question: string) => string | undefined), command: string): Promise<string[]> {
         const window = vscode.window as { showWarningMessage: (message: string, ...rest: unknown[]) => Thenable<unknown> };
         const showWarningMessage = window.showWarningMessage;
         const asked: string[] = [];
         window.showWarningMessage = async (message) => {
             asked.push(message);
-            return answer;
+            return typeof answer === "function" ? answer(message) : answer;
         };
         try {
             await vscode.commands.executeCommand(command);
@@ -134,6 +134,22 @@ suite("The StGit window", function () {
             assert.deepStrictEqual(await answering("Revert", "stgit.revertChanges"), ["Revert all changes in the work tree, to 1 file?"]);
             assert.strictEqual(await fs.readFile(path.join(dir, "file.txt"), "utf8"), "content\n");
             assert.strictEqual(await fs.readFile(path.join(dir, "untracked.txt"), "utf8"), "untracked\n");
+        } finally {
+            await vscode.commands.executeCommand("stgit.toggleShowingUnknown");
+        }
+    });
+
+    test("reverts an untracked file by moving it to the trash", async () => {
+        const file = path.join(dir, "untracked.txt");
+        await fs.writeFile(file, "untracked\n");
+        await vscode.commands.executeCommand("stgit.toggleShowingUnknown");
+        try {
+            await moveCursor({ patchId: "W:", path: "untracked.txt" });
+            assert.deepStrictEqual(await answering(undefined, "stgit.revertChanges"), ["Move untracked.txt to the trash?"]);
+            assert.strictEqual(await fs.readFile(file, "utf8"), "untracked\n");
+            // Where there is no trash, it asks to delete the file for good instead
+            await answering((question) => (question.startsWith("Move") ? "Move to Trash" : "Delete"), "stgit.revertChanges");
+            await assert.rejects(fs.access(file));
         } finally {
             await vscode.commands.executeCommand("stgit.toggleShowingUnknown");
         }

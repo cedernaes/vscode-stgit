@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Reverting a staged file no longer throws away the changes to it that weren't staged. If there are any, `U` reverts nothing and says so.
     - `U` asks first, and says what will be lost.
     - Reverting the whole Work Tree works while untracked files are shown, and leaves them alone.
+    - Reverting an untracked file moves it to the trash, or deletes it if there is no trash.
 
 ## [2.5.0] - 2026-12-15
 

@@ -1607,7 +1607,25 @@ class StGitDoc {
             }
             await run("git", ["restore", "-WS", "--", ...files]);
         } else if (patch?.kind === "W") {
-            if (change) {
+            if (change?.kind === "O") {
+                // Git has no copy of an untracked file, but the trash does
+                const uri = this.repo.getPathUri(change.path);
+                const answer = await window.showWarningMessage(`Move ${change.path} to the trash?`, { modal: true, detail: "Git doesn't track it." }, "Move to Trash");
+                if (answer !== "Move to Trash") {
+                    return;
+                }
+                try {
+                    await workspace.fs.delete(uri, { recursive: true, useTrash: true });
+                } catch {
+                    // Not every system has a trash, such as WSL without a desktop
+                    const question = `${change.path} could not be moved to the trash. Delete it for good?`;
+                    if ((await window.showWarningMessage(question, { modal: true, detail: "This can't be undone." }, "Delete")) === "Delete") {
+                        await workspace.fs.delete(uri, { recursive: true, useTrash: false }).then(undefined, (error) => {
+                            void window.showErrorMessage(`StGit could not delete ${change.path}: ${error}`);
+                        });
+                    }
+                }
+            } else if (change) {
                 if (change.conflict) {
                     if (!(await confirmRevert(`Merge ${change.path} again? Your changes to its conflicts will be lost.`))) {
                         return;
