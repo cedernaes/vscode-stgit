@@ -436,4 +436,27 @@ suite("The StGit window", function () {
             await fs.rm(path.join(dir, "build"), { recursive: true });
         }
     });
+
+    test("moves the Index and Work Tree above the patches, below them, and back between them", async () => {
+        run("stg", "new", "-m", "Applied", "applied");
+        run("stg", "new", "-m", "Unapplied", "unapplied");
+        run("stg", "pop");
+        const order = () =>
+            view()
+                ?.rows.filter((row) => row.kind !== "H")
+                .map((row) => row.id);
+        try {
+            await moveCursor({ patchId: "P:unapplied" });
+            assert.deepStrictEqual(order(), ["P:applied", "I:", "W:", "P:unapplied"]);
+            await vscode.commands.executeCommand("stgit.cycleIndexPosition");
+            assert.deepStrictEqual(order(), ["P:applied", "P:unapplied", "I:", "W:"]);
+            assert.strictEqual(view()?.view?.indexPosition, "bottom");
+            await vscode.commands.executeCommand("stgit.cycleIndexPosition");
+            assert.deepStrictEqual(order(), ["I:", "W:", "P:applied", "P:unapplied"]);
+            await vscode.commands.executeCommand("stgit.cycleIndexPosition");
+            assert.deepStrictEqual(order(), ["P:applied", "I:", "W:", "P:unapplied"]);
+        } finally {
+            run("stg", "delete", "--", "applied", "unapplied");
+        }
+    });
 });

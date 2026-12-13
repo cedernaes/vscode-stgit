@@ -106,7 +106,8 @@ body.vscode-reduce-motion .loading .progress {
     right: 0;
     z-index: 2;
     display: grid;
-    min-width: 200px;
+    width: max-content;
+    max-width: calc(100vw - 20px);
     padding: 4px 0;
     color: var(--vscode-menu-foreground, var(--vscode-foreground));
     background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
@@ -128,6 +129,23 @@ body.vscode-reduce-motion .loading .progress {
     color: var(--vscode-menu-selectionForeground, inherit);
     background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
     outline: none;
+}
+.view-menu .menu :is(button, .group) {
+    white-space: nowrap;
+}
+.view-menu .menu .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* The heading of a group of choices, under a line */
+.view-menu .group {
+    display: flex;
+    justify-content: space-between;
+    gap: 2ch;
+    margin-top: 4px;
+    padding: 6px 10px 2px 28px;
+    border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border));
+    color: var(--vscode-descriptionForeground);
 }
 /* Plain text, without the box that VS Code draws around keys */
 .view-menu kbd {

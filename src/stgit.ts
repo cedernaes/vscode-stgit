@@ -24,10 +24,12 @@ import {
     isStGitWebviewMessage,
     nextMarkablePatchId,
     STGIT_CHANGE_KINDS,
+    STGIT_INDEX_POSITIONS,
     StGitChangeKind,
     StGitChangeTotals,
     StGitConflictStages,
     StGitFileMotion,
+    StGitIndexPosition,
     StGitLineCounts,
     StGitNavigation,
     StGitViewState,
@@ -410,6 +412,7 @@ class StGitDoc {
     private unknownFilesVisible = false;
     private patchNamesVisible = false;
     private ignoredFilesVisible = false;
+    private indexPosition: StGitIndexPosition = "middle";
     private monitor: StGitStateMonitor;
     private displayLoads: RepoDisplayLoads;
 
@@ -521,8 +524,17 @@ class StGitDoc {
         return this.mutations.command(name, action);
     }
 
+    // In the order the window shows them
     private get patches() {
-        return [...this.history, ...this.applied, this.index, this.workTree, ...this.popped];
+        const changes = [this.index, this.workTree];
+        switch (this.indexPosition) {
+            case "top":
+                return [...this.history, ...changes, ...this.applied, ...this.popped];
+            case "bottom":
+                return [...this.history, ...this.applied, ...this.popped, ...changes];
+            default:
+                return [...this.history, ...this.applied, ...changes, ...this.popped];
+        }
     }
 
     selectRow({ patchId, path, emptyList }: StGitViewState["selected"], selectionVersion: number) {
@@ -609,7 +621,7 @@ class StGitDoc {
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
-            view: { unknownFiles: this.unknownFilesVisible, patchNames: this.patchNamesVisible, ignoredFiles: this.ignoredFilesVisible },
+            view: { unknownFiles: this.unknownFilesVisible, patchNames: this.patchNamesVisible, ignoredFiles: this.ignoredFilesVisible, indexPosition: this.indexPosition },
         };
     }
     private updateConfiguration(opt: { reload: boolean }) {
@@ -617,6 +629,7 @@ class StGitDoc {
         this.unknownFilesVisible = config.showUnknownFiles;
         this.patchNamesVisible = config.showPatchNames;
         this.ignoredFilesVisible = config.showIgnoredFiles;
+        this.indexPosition = config.indexPosition;
         if (opt.reload) {
             this.reload();
         }
@@ -1842,6 +1855,14 @@ class StGitDoc {
         this.patchNamesVisible = !this.patchNamesVisible;
         this.notifyDirty();
     }
+    setIndexPosition(position: StGitIndexPosition) {
+        this.indexPosition = position;
+        this.notifyDirty();
+    }
+    // Moves the Index and Work Tree to their next position, from the top down
+    cycleIndexPosition() {
+        this.setIndexPosition(STGIT_INDEX_POSITIONS[(STGIT_INDEX_POSITIONS.indexOf(this.indexPosition) + 1) % STGIT_INDEX_POSITIONS.length]);
+    }
     toggleShowingIgnoredFiles() {
         this.ignoredFilesVisible = !this.ignoredFilesVisible;
         this.reloadIndexAndWorkTree();
@@ -1936,6 +1957,7 @@ class StGitMode {
             cmd("toggleShowingUnknown", () => this.stgit?.toggleShowingUnknownFiles()),
             cmd("toggleShowingPatchNames", () => this.stgit?.toggleShowingPatchNames()),
             cmd("toggleShowingIgnored", () => this.stgit?.toggleShowingIgnoredFiles()),
+            cmd("cycleIndexPosition", () => this.stgit?.cycleIndexPosition()),
             cmd("createPatch", () => this.stgit?.createPatch()),
             cmd("newPatch", () => this.stgit?.newPatch()),
             cmd("pushOrPopPatches", () => this.stgit?.pushOrPopPatches()),
@@ -2136,6 +2158,8 @@ class StGitMode {
             await doc.showCommitMessage();
         } else if (message.type === "cancel") {
             await doc.runCommand("cancel", () => doc.cancel());
+        } else if (message.type === "setIndexPosition") {
+            doc.setIndexPosition(message.position);
         } else if (message.type === "command") {
             await commands.executeCommand(message.command);
         }

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A View menu (the eye button in the header of the StGit window) lists what the window can show, checked if it does, with the keys that toggle each.
 - Press `t n`, or use the View menu, to show the name of each patch before its description. The `stgit.showPatchNames` setting shows them from the start.
 - Press `t i`, or use the View menu, to list the files that Git ignores in the Work Tree. A folder that is ignored as a whole is one row. Press `i` on an ignored file to stage it anyway. The `stgit.showIgnoredFiles` setting lists them from the start.
+- Press `t w`, or use the View menu, to move the Index and Work Tree above the patches or below all of them, instead of between the applied and unapplied patches. The `stgit.indexPosition` setting chooses where they start.
 
 ### Changed
 

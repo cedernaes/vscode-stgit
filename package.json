@@ -50,6 +50,22 @@
                     "description": "Show the files that Git ignores in the Work Tree of the StGit window. Note: this setting is the startup default; `t i` toggles it.",
                     "order": 1
                 },
+                "stgit.indexPosition": {
+                    "type": "string",
+                    "enum": [
+                        "top",
+                        "middle",
+                        "bottom"
+                    ],
+                    "enumDescriptions": [
+                        "Above the patches, below the history.",
+                        "Between the applied and the unapplied patches.",
+                        "Below all patches."
+                    ],
+                    "default": "middle",
+                    "description": "Where the StGit window shows the Index and Work Tree. Note: this setting is the startup default; `t w` moves them.",
+                    "order": 1
+                },
                 "stgit.stgitExecutable": {
                     "type": "string",
                     "default": "stg",
@@ -259,6 +275,11 @@
                 "command": "stgit.toggleShowingIgnored",
                 "category": "StGit",
                 "title": "Toggle Showing Ignored Files"
+            },
+            {
+                "command": "stgit.cycleIndexPosition",
+                "category": "StGit",
+                "title": "Move the Index and Work Tree"
             },
             {
                 "command": "stgit.repair",
@@ -691,6 +712,11 @@
             {
                 "key": "t i",
                 "command": "stgit.toggleShowingIgnored",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "t w",
+                "command": "stgit.cycleIndexPosition",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

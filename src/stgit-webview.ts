@@ -79,7 +79,12 @@ export interface StGitViewOptions {
     unknownFiles: boolean;
     patchNames: boolean;
     ignoredFiles: boolean;
+    // Where the Index and Work Tree are: above the patches, between the applied and unapplied ones, or below all of them
+    indexPosition: StGitIndexPosition;
 }
+
+export const STGIT_INDEX_POSITIONS = ["top", "middle", "bottom"] as const;
+export type StGitIndexPosition = (typeof STGIT_INDEX_POSITIONS)[number];
 
 export interface StGitNavigation {
     type: "navigate";
@@ -117,6 +122,7 @@ export type StGitWebviewMessage =
     | ({ type: "select"; selectionVersion: number } & StGitViewState["selected"])
     | { type: "setExpanded"; patchId: string; expanded: boolean }
     | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
+    | { type: "setIndexPosition"; position: StGitIndexPosition }
     | { type: "command"; command: StGitWebviewCommand };
 
 function isSelectionVersion(value: unknown): value is number {
@@ -145,6 +151,8 @@ export function isStGitWebviewMessage(value: unknown): value is StGitWebviewMess
                 (message.motion === "enter" || message.motion === "leave" || message.motion === "next" || message.motion === "previous") &&
                 isSelectionVersion(message.selectionVersion)
             );
+        case "setIndexPosition":
+            return STGIT_INDEX_POSITIONS.includes(message.position as StGitIndexPosition);
         case "command":
             return STGIT_WEBVIEW_COMMANDS.includes(message.command as StGitWebviewCommand);
         default:

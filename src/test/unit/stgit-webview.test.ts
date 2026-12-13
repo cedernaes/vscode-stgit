@@ -280,6 +280,7 @@ suite("StGit view snapshots", () => {
             { type: "select", patchId: "P:patch-a", emptyList: true, selectionVersion: 3 },
             { type: "setExpanded", patchId: "P:patch-a", expanded: false },
             { type: "fileMotion", patchId: "P:patch-a", motion: "previous", selectionVersion: 3 },
+            { type: "setIndexPosition", position: "top" },
             { type: "command", command: "stgit.repair" },
         ];
         for (const message of valid) {
@@ -297,6 +298,7 @@ suite("StGit view snapshots", () => {
             { type: "setExpanded", patchId: "P:patch-a", expanded: "true" },
             { type: "fileMotion", patchId: "P:patch-a", motion: "up", selectionVersion: 3 },
             { type: "fileMotion", motion: "next", selectionVersion: 3 },
+            { type: "setIndexPosition", position: "left" },
             { type: "command", command: "workbench.action.terminal.new" },
             { type: "command" },
         ];
@@ -1009,7 +1011,12 @@ suite("StGit webview", () => {
         const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
         const shortcuts: { key: string; command: string }[] = manifest.contributes.keybindings;
         const keys = Object.fromEntries(shortcuts.filter((binding) => binding.key.startsWith("t")).map((binding) => [binding.key, binding.command]));
-        assert.deepStrictEqual(keys, { "t u": "stgit.toggleShowingUnknown", "t n": "stgit.toggleShowingPatchNames", "t i": "stgit.toggleShowingIgnored" });
+        assert.deepStrictEqual(keys, {
+            "t u": "stgit.toggleShowingUnknown",
+            "t n": "stgit.toggleShowingPatchNames",
+            "t i": "stgit.toggleShowingIgnored",
+            "t w": "stgit.cycleIndexPosition",
+        });
     });
 
     test("Escape cancels the webview composer without invoking patch actions", () => {
@@ -1512,7 +1519,7 @@ suite("StGit webview", () => {
                 review: null,
                 fileCounts: {},
                 rows: [],
-                view: { unknownFiles: true, patchNames: false, ignoredFiles: false },
+                view: { unknownFiles: true, patchNames: false, ignoredFiles: false, indexPosition: "middle" },
             });
             await until(() => !!button());
             assert.strictEqual(menu(), null);
@@ -1528,10 +1535,23 @@ suite("StGit webview", () => {
                     ["Ignored files", "t i", "false"],
                 ],
             );
+            const positions = [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
+            assert.deepStrictEqual(
+                positions.map((item) => [item.querySelector(".label")?.textContent, item.getAttribute("aria-checked")]),
+                [
+                    ["Above the patches", "false"],
+                    ["Between applied and unapplied", "true"],
+                    ["Below all patches", "false"],
+                ],
+            );
             await until(() => document.activeElement === items[0]);
             items[0].click();
             assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.toggleShowingUnknown" });
             assert.ok(menu(), "the menu stays open, for the next option");
+            positions[2].click();
+            assert.deepStrictEqual(messages.at(-1), { type: "setIndexPosition", position: "bottom" });
+            items[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+            assert.strictEqual(document.activeElement, positions[2], "the arrow keys go around the options and the positions");
             items[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
             await until(() => !menu());
             assert.strictEqual(document.activeElement, button());
@@ -1560,7 +1580,7 @@ suite("StGit webview", () => {
                 { ...row, id: "P:a-patch", kind: "+", status: ">", title: "A patch", name: "a-patch" },
                 { ...row, id: "W:", kind: "W", title: "" },
             ],
-            view: { unknownFiles: false, patchNames, ignoredFiles: false },
+            view: { unknownFiles: false, patchNames, ignoredFiles: false, indexPosition: "middle" },
         });
         const names = () => [...document.querySelectorAll(".patch-name")].map((name) => [name.closest("tr")?.dataset.patchId, name.textContent, name.getAttribute("title")]);
         try {

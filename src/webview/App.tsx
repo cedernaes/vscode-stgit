@@ -1,7 +1,17 @@
 import { ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Eye, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
-import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewOptions, StGitViewRow, StGitViewState, StGitWebviewCommand, StGitWebviewState } from "@/stgit-webview";
+import type {
+    StGitChangeTotals,
+    StGitFileMotion,
+    StGitIndexPosition,
+    StGitNavigation,
+    StGitViewOptions,
+    StGitViewRow,
+    StGitViewState,
+    StGitWebviewCommand,
+    StGitWebviewState,
+} from "@/stgit-webview";
 import { fileName, fileStatus, hasNoMessage, isSubmodule, rowDescription } from "./describe";
 import { api } from "./vscode-api";
 
@@ -14,7 +24,7 @@ type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation |
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: StGitWebviewCommand) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
-const defaultView: StGitViewOptions = { unknownFiles: false, patchNames: false, ignoredFiles: false };
+const defaultView: StGitViewOptions = { unknownFiles: false, patchNames: false, ignoredFiles: false, indexPosition: "middle" };
 // The counts reach their cells through a context, so that new counts redraw those cells and nothing else
 const FileCounts = createContext(noFileCounts);
 
@@ -436,17 +446,24 @@ const ViewHeader = memo(function ViewHeader({
 });
 
 // The options of what the window shows, each with the keys that toggle it
-const viewOptions: { option: keyof StGitViewOptions; label: string; keys: string; command: StGitWebviewCommand }[] = [
+const viewOptions: { option: Exclude<keyof StGitViewOptions, "indexPosition">; label: string; keys: string; command: StGitWebviewCommand }[] = [
     { option: "unknownFiles", label: "Unknown files", keys: "t u", command: "stgit.toggleShowingUnknown" },
     { option: "patchNames", label: "Patch names", keys: "t n", command: "stgit.toggleShowingPatchNames" },
     { option: "ignoredFiles", label: "Ignored files", keys: "t i", command: "stgit.toggleShowingIgnored" },
+];
+
+// Where the Index and Work Tree can be
+const indexPositions: { position: StGitIndexPosition; label: string }[] = [
+    { position: "top", label: "Above the patches" },
+    { position: "middle", label: "Between applied and unapplied" },
+    { position: "bottom", label: "Below all patches" },
 ];
 
 // A menu of the view options, which stays open while they are toggled, and closes when the focus leaves it
 const ViewMenu = memo(function ViewMenu({ view }: { view: StGitViewOptions }) {
     const [menuOpen, setMenuOpen] = useState(false);
     const container = useRef<HTMLDivElement>(null);
-    const items = () => [...(container.current?.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]") ?? [])];
+    const items = () => [...(container.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
     useEffect(() => {
         if (menuOpen) {
             items()[0]?.focus();
@@ -492,6 +509,22 @@ const ViewMenu = memo(function ViewMenu({ view }: { view: StGitViewOptions }) {
                             <span className="check">{view[option] && <Check size={14} />}</span>
                             <span className="label">{label}</span>
                             <kbd>{keys}</kbd>
+                        </button>
+                    ))}
+                    <div className="group" role="presentation">
+                        <span>Index and Work Tree</span>
+                        <kbd>t w</kbd>
+                    </div>
+                    {indexPositions.map(({ position, label }) => (
+                        <button
+                            key={position}
+                            role="menuitemradio"
+                            aria-checked={view.indexPosition === position}
+                            tabIndex={-1}
+                            onClick={() => api.postMessage({ type: "setIndexPosition", position })}
+                        >
+                            <span className="check">{view.indexPosition === position && <Check size={14} />}</span>
+                            <span className="label">{label}</span>
                         </button>
                     ))}
                 </div>
