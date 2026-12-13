@@ -17,6 +17,8 @@ export default defineConfig({
     // Relative to this folder's parent, docs/
     outDir: "../out/guide",
     cacheDir: "../out/guide-cache",
+    // The page of a build has the script in its head. In development, the page comes without it, and VitePress fills
+    // in its head later, so the dev server puts it in instead (see below).
     head: [["script", {}, appearanceScript]],
     themeConfig: {
         nav: [
@@ -49,5 +51,16 @@ export default defineConfig({
         ],
         search: { provider: "local" },
         outline: { level: [2, 3] },
+    },
+    vite: {
+        // `npm run watch` runs the dev server in a terminal with the other watch processes
+        clearScreen: false,
+        plugins: [
+            {
+                name: "stgit-guide-appearance",
+                apply: "serve",
+                transformIndexHtml: () => [{ tag: "script", children: appearanceScript, injectTo: "head-prepend" }],
+            },
+        ],
     },
 });

@@ -856,7 +856,7 @@
         "docs:dev": "vitepress dev docs --port 5181 --strictPort",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\" \"npm run compile:extension -- --watch\" \"npm run compile:tools -- --watch\"",
+        "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\" \"npm run compile:extension -- --watch\" \"npm run compile:tools -- --watch\" \"npm run docs:dev\"",
         "watch:webview": "vite",
         "pretest": "npm run compile && npm run lint && npm run test:grammar",
         "lint": "eslint src",

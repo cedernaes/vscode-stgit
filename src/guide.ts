@@ -10,8 +10,15 @@ import { guideHtml, serveFolder, ServedFolder } from "./guide-server";
 class Guide {
     private panel: vscode.WebviewPanel | null = null;
     private server: Promise<ServedFolder> | null = null;
+    // The VitePress dev server of the watch task, from which the Extension Development Host shows the guide as it is
+    // being written
+    private readonly devServer: string | undefined;
 
-    constructor(private readonly context: vscode.ExtensionContext) {}
+    constructor(private readonly context: vscode.ExtensionContext) {
+        if (context.extensionMode === vscode.ExtensionMode.Development) {
+            this.devServer = process.env.STGIT_GUIDE_DEV_SERVER || undefined;
+        }
+    }
 
     dispose() {
         this.panel?.dispose();
@@ -45,8 +52,11 @@ class Guide {
         this.panel = panel;
     }
 
-    // The address of the guide, served from where it was built
+    // The address of the guide, served from where it was built unless it comes from the dev server
     private async address(): Promise<string | null> {
+        if (this.devServer) {
+            return this.devServer;
+        }
         const root = path.join(this.context.extensionPath, "out", "guide");
         if (!existsSync(path.join(root, "index.html"))) {
             void window.showErrorMessage("The StGit user guide has not been built. Run npm run compile to build it.");

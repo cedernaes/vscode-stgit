@@ -9,8 +9,9 @@
             "name": "Run Extension",
             "type": "extensionHost",
             "request": "launch",
-            // The webview comes from the Vite dev server of the watch task (see vite.config.mjs)
-            "env": { "STGIT_WEBVIEW_DEV_SERVER": "http://localhost:5180" },
+            // The webview comes from the Vite dev server of the watch task (see vite.config.mjs), and the user guide from
+            // its VitePress dev server (see docs/.vitepress/config.mts)
+            "env": { "STGIT_WEBVIEW_DEV_SERVER": "http://localhost:5180", "STGIT_GUIDE_DEV_SERVER": "http://localhost:5181" },
             "args": ["--extensionDevelopmentPath=${workspaceFolder}"],
             "outFiles": ["${workspaceFolder}/out/**/*.js"],
             "preLaunchTask": "stgit: debug"
@@ -19,8 +20,9 @@
             "name": "Run Extension (Clean)",
             "type": "extensionHost",
             "request": "launch",
-            // The webview comes from the Vite dev server of the watch task (see vite.config.mjs)
-            "env": { "STGIT_WEBVIEW_DEV_SERVER": "http://localhost:5180" },
+            // The webview comes from the Vite dev server of the watch task (see vite.config.mjs), and the user guide from
+            // its VitePress dev server (see docs/.vitepress/config.mts)
+            "env": { "STGIT_WEBVIEW_DEV_SERVER": "http://localhost:5180", "STGIT_GUIDE_DEV_SERVER": "http://localhost:5181" },
             "args": ["--extensionDevelopmentPath=${workspaceFolder}", "--disable-extensions"],
             "outFiles": ["${workspaceFolder}/out/**/*.js"],
             "preLaunchTask": "stgit: debug"
