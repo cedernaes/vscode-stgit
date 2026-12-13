@@ -1581,12 +1581,18 @@ class StGitDoc {
         const patch = this.curPatch;
         const change = this.curChange;
         if (patch?.kind === "I") {
-            if (change) {
-                await run("git", ["restore", "-WS", "--", change.path]);
-            } else {
-                const files = patch.deltas.map((d) => d.path);
-                await run("git", ["restore", "-WS", "--", ...files]);
+            const files = change ? [change.path] : patch.deltas.map((d) => d.path);
+            if (!files.length) {
+                return;
             }
+            // Restoring the work tree as well would throw away the edits that were never staged
+            const edited = (await run("git", ["diff", "--name-only", "-z", "--", ...files])).split("\0").filter((file) => file);
+            if (edited.length) {
+                const which = edited.length === 1 ? edited[0] : `${edited.length} of the files`;
+                info(`Nothing was reverted: ${which} also ${edited.length === 1 ? "has" : "have"} unstaged changes. Revert or stage those first.`);
+                return;
+            }
+            await run("git", ["restore", "-WS", "--", ...files]);
         } else if (patch?.kind === "W") {
             if (change) {
                 if (change.conflict) {

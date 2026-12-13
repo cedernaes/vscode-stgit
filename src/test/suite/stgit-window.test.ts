@@ -77,4 +77,15 @@ suite("The StGit window", function () {
         await moveCursor({ patchId: "W:", path: "file.txt" });
         assert.deepStrictEqual(view()?.selected, { patchId: "W:", path: "file.txt" });
     });
+
+    test("reverts nothing of a staged file that has unstaged changes too", async () => {
+        const file = path.join(dir, "file.txt");
+        await fs.writeFile(file, "staged\n");
+        run("git", "add", "file.txt");
+        await fs.writeFile(file, "staged, then edited\n");
+        await moveCursor({ patchId: "I:", path: "file.txt" });
+        await vscode.commands.executeCommand("stgit.revertChanges");
+        assert.strictEqual(await fs.readFile(file, "utf8"), "staged, then edited\n");
+        assert.strictEqual(run("git", "show", ":file.txt"), "staged\n");
+    });
 });
