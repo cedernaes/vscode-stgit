@@ -189,6 +189,11 @@
                 "title": "Show Diff"
             },
             {
+                "command": "stgit.showDiffRange",
+                "category": "StGit",
+                "title": "Show Diff of a Range of Patches"
+            },
+            {
                 "command": "stgit.openDiff",
                 "category": "StGit",
                 "title": "Show Diff and Switch Focus"
@@ -664,6 +669,11 @@
             {
                 "key": "=",
                 "command": "stgit.showDiff",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "d r",
+                "command": "stgit.showDiffRange",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

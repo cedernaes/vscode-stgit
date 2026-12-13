@@ -1155,6 +1155,25 @@ class StGitDoc {
     showDiff() {
         return this.showDiffWithOpts({ preserveFocus: true });
     }
+    // One diff of the changes from the lowest to the highest of the marked patches and the one at the cursor
+    async showDiffRange() {
+        const line = [...this.history, ...this.applied];
+        const marked = this.patches.filter((p) => p.marked);
+        if (marked.some((p) => !line.includes(p))) {
+            info("A range can only have applied patches and history commits in it.");
+            return;
+        }
+        const cursor = this.curPatch && line.includes(this.curPatch) ? [this.curPatch] : [];
+        const ends = [...marked, ...cursor].map((p) => line.indexOf(p));
+        if (!ends.length) {
+            info("Mark the first patch of the range, then move to the last one.");
+            return;
+        }
+        const first = line[Math.min(...ends)].commitSha!;
+        const last = line[Math.max(...ends)].commitSha!;
+        const uri = vscode.Uri.parse(`stgit-diff:///diff-${first.slice(0, 5)}..${last.slice(0, 5)}#from=${first},to=${last}`);
+        await openAndShowDiffDocument(uri, { viewColumn: await this.diffViewColumn(), preserveFocus: true });
+    }
     openDiff() {
         return this.showDiffWithOpts({ preserveFocus: false });
     }
@@ -1866,6 +1885,7 @@ class StGitMode {
             cmd("openDiffEditor", () => this.stgit?.openDiffEditor()),
             cmd("openFileInPatch", () => this.stgit?.openFileInPatch()),
             cmd("showDiff", () => this.stgit?.showDiff()),
+            cmd("showDiffRange", () => this.stgit?.showDiffRange()),
             cmd("openDiff", () => this.stgit?.openDiff()),
             cmd("toggleReviewMode", () => this.stgit?.toggleReviewMode()),
             cmd("setHistorySize", () => this.stgit?.setHistorySize()),

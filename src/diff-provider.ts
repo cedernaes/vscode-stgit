@@ -134,6 +134,13 @@ export class DiffProvider {
         const splits = d.get("splits");
         const diffmode = d.get("diffmode");
         const noTrim = { trim: false };
+        const from = d.get("from");
+        const to = d.get("to");
+        if (from && to) {
+            // The changes of the commits from `from` to `to`, together. The first commit of a repository has no parent.
+            const parent = (await runCommand("git", ["rev-parse", "--verify", "-q", `${from}^`])).stdout || (await run("git", ["hash-object", "-t", "tree", "--stdin"]));
+            return this.applyHunkSplitting(await run("git", ["diff", "--stat", "-p", "--find-renames", parent, to], noTrim), splits);
+        }
         let header: Promise<string> | null = null;
         if (file && diffmode) {
             switch (diffmode) {

@@ -261,4 +261,37 @@ suite("The StGit window", function () {
             run("stg", "delete", "--", "first", "second");
         }
     });
+
+    test("shows one diff of a range of patches", async () => {
+        const diff = () => vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "stgit-diff")?.document;
+        for (const name of ["one", "two", "three"]) {
+            run("stg", "new", "-m", name, name);
+            await fs.writeFile(path.join(dir, `${name}.txt`), `${name}\n`);
+            run("git", "add", `${name}.txt`);
+            run("stg", "refresh", "--index");
+        }
+        const [one, three] = ["one", "three"].map((name) => run("stg", "id", name).trim());
+        try {
+            await moveCursor({ patchId: "P:one" });
+            await vscode.commands.executeCommand("stgit.markPatch");
+            await moveCursor({ patchId: "P:three" });
+            await vscode.commands.executeCommand("stgit.showDiffRange");
+            await until("the diff of the range opens", () => diff()?.uri.fragment === `from=${one},to=${three}`);
+            const text = diff()!.getText();
+            assert.match(text, /3 files changed, 3 insertions/);
+            for (const name of ["one", "two", "three"]) {
+                assert.match(text, new RegExp(`^\\+${name}$`, "m"));
+            }
+
+            // From the first commit of the repository, which has no parent, to the marked patch
+            const initial = run("git", "rev-list", "--max-parents=0", "HEAD").trim();
+            await moveCursor({ patchId: `H:${initial}` });
+            await vscode.commands.executeCommand("stgit.showDiffRange");
+            await until("the diff from the first commit opens", () => diff()?.uri.fragment === `from=${initial},to=${one}`);
+            assert.match(diff()!.getText(), /2 files changed, 2 insertions/);
+        } finally {
+            await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
+            run("stg", "delete", "--", "one", "two", "three");
+        }
+    });
 });
