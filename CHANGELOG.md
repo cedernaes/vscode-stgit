@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The StGit window makes better use of narrow panes:
+- The StGit paen now makes better use of narrow panes:
     - The Status column is only as wide as its symbols.
     - The Files column shows only how many files each patch has.
     - A renamed file shows how similar it is to its old version, such as "91%", before its name.
