@@ -68,6 +68,7 @@ export function info(msg: string) {
 export interface TestApi {
     MessageEditor: typeof MessageEditor;
     stgitWindow: typeof stgitWindow;
+    guide: ReturnType<typeof registerGuide>;
 }
 
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
@@ -76,7 +77,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     registerDiffProvider(context);
     registerDiffMode(context);
     registerStGitMode(context);
-    registerGuide(context);
+    const guide = registerGuide(context);
     log("StGit extension activated");
-    return context.extensionMode === vscode.ExtensionMode.Test ? { MessageEditor, stgitWindow } : undefined;
+    return context.extensionMode === vscode.ExtensionMode.Test ? { MessageEditor, stgitWindow, guide } : undefined;
 }

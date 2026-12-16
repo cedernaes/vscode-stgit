@@ -469,4 +469,11 @@ suite("The StGit window", function () {
         assert.strictEqual(guides().length, 1, "opening it again shows the same panel");
         await vscode.window.tabGroups.close(guides());
     });
+
+    test("opens Keyboard Shortcuts on a command, as a key of the guide asks", async () => {
+        const shortcuts = () => allTabs().filter((tab) => tab.label === "Keyboard Shortcuts");
+        await api.guide.openKeyboardShortcuts("stgit.refresh");
+        await until("Keyboard Shortcuts opens", () => shortcuts().length === 1);
+        await vscode.window.tabGroups.close(shortcuts());
+    });
 });

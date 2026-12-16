@@ -64,14 +64,15 @@ function escapeAttribute(value: string): string {
     return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
 }
 
-// The panel's page: the guide in a frame that fills it, and nothing else
+// The panel's page: the guide in a frame that fills it, and a script that passes on to the extension what the guide
+// asks VS Code to open
 export function guideHtml(page: string, nonce: string): string {
     const origin = new URL(page).origin;
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin}; style-src 'nonce-${nonce}';">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${origin}; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
     <title>StGit Guide</title>
     <style nonce="${nonce}">
         html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
@@ -80,6 +81,21 @@ export function guideHtml(page: string, nonce: string): string {
 </head>
 <body>
     <iframe src="${escapeAttribute(page)}" title="StGit Guide"></iframe>
+    <script nonce="${nonce}">
+        const vscode = acquireVsCodeApi();
+        const frame = document.querySelector("iframe");
+        window.addEventListener("message", (event) => {
+            if (event.source === frame.contentWindow && event.data?.type === "stgit-open-keyboard-shortcuts") {
+                const command = event.data.command;
+                vscode.postMessage({ type: "openKeyboardShortcuts", ...(typeof command === "string" ? { command } : {}) });
+            }
+        });
+    </script>
 </body>
 </html>`;
+}
+
+// What to search Keyboard Shortcuts for: one of the extension's commands, or else all of them
+export function keyboardShortcutsQuery(command: unknown, commands: string[], extensionId: string): string {
+    return typeof command === "string" && commands.includes(command) ? `@command:${command}` : `@ext:${extensionId}`;
 }

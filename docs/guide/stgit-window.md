@@ -29,6 +29,8 @@ The header shows the branch, and its upstream branch if it has one. Its buttons 
 | **Page Up** / **Page Down**     | Move a page at a time.                                                                                                  |
 | `{` / `}`                       | Go to the start of the previous or next group: history, applied patches, Index, Work Tree, unapplied or hidden patches. |
 
+These keys are part of the StGit window, and can't be changed.
+
 ## Marking patches
 
 Several commands work on more than one patch: squashing, deleting, moving, pushing and popping. They act on the **marked** patches, or on the patch at the cursor if none is marked.

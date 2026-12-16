@@ -1,9 +1,10 @@
 import * as assert from "assert";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import * as http from "http";
+import { JSDOM } from "jsdom";
 import * as os from "os";
 import * as path from "path";
-import { guideHtml, serveFolder, ServedFolder } from "@/guide-server";
+import { guideHtml, keyboardShortcutsQuery, serveFolder, ServedFolder } from "@/guide-server";
 
 // A request with the path as it is, which fetch would normalize first
 function request(url: string, requestPath: string, method = "GET"): Promise<{ status: number; type: string; body: string }> {
@@ -69,7 +70,42 @@ suite("User guide server", () => {
     test("the panel's page frames the guide, and allows nothing else", () => {
         const html = guideHtml('http://127.0.0.1:4321/?appearance=dark&x="y"', "a-nonce");
         assert.match(html, /<iframe src="http:\/\/127\.0\.0\.1:4321\/\?appearance=dark&amp;x=&quot;y&quot;"/);
-        assert.match(html, /content="default-src 'none'; frame-src http:\/\/127\.0\.0\.1:4321; style-src 'nonce-a-nonce';"/);
-        assert.doesNotMatch(html, /<script/);
+        assert.match(html, /content="default-src 'none'; frame-src http:\/\/127\.0\.0\.1:4321; style-src 'nonce-a-nonce'; script-src 'nonce-a-nonce';"/);
+        assert.deepStrictEqual(
+            [...html.matchAll(/<(script|style)( [^>]*)?>/g)].map((tag) => tag[0]),
+            ['<style nonce="a-nonce">', '<script nonce="a-nonce">'],
+        );
+    });
+
+    test("the panel's page passes on what the guide asks VS Code to open, and only from the guide", () => {
+        const toExtension: unknown[] = [];
+        const dom = new JSDOM(guideHtml("http://127.0.0.1:4321/", "a-nonce"), {
+            runScripts: "dangerously",
+            beforeParse: (window) => Object.assign(window, { acquireVsCodeApi: () => ({ postMessage: (message: unknown) => toExtension.push(message) }) }),
+        });
+        try {
+            const frame = dom.window.document.querySelector("iframe")!.contentWindow!;
+            const receive = (data: unknown, source: Window | null) => dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data, source }));
+            receive({ type: "stgit-open-keyboard-shortcuts", command: "stgit.refresh" }, frame);
+            receive({ type: "stgit-open-keyboard-shortcuts" }, frame);
+            receive({ type: "stgit-open-keyboard-shortcuts", command: { not: "a command" } }, frame);
+            receive({ type: "stgit-open-keyboard-shortcuts", command: "stgit.refresh" }, null);
+            receive({ type: "something else" }, frame);
+            // Made in the page's window, whose Object is another one
+            assert.deepStrictEqual(JSON.parse(JSON.stringify(toExtension)), [
+                { type: "openKeyboardShortcuts", command: "stgit.refresh" },
+                { type: "openKeyboardShortcuts" },
+                { type: "openKeyboardShortcuts" },
+            ]);
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("searches Keyboard Shortcuts for one of the extension's commands, or else for all of them", () => {
+        const commands = ["stgit.refresh", "stgit.reload"];
+        assert.strictEqual(keyboardShortcutsQuery("stgit.refresh", commands, "cedernaes.stgit-revived"), "@command:stgit.refresh");
+        assert.strictEqual(keyboardShortcutsQuery("workbench.action.quit", commands, "cedernaes.stgit-revived"), "@ext:cedernaes.stgit-revived");
+        assert.strictEqual(keyboardShortcutsQuery(undefined, commands, "cedernaes.stgit-revived"), "@ext:cedernaes.stgit-revived");
     });
 });

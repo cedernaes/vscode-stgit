@@ -11,7 +11,7 @@ Most of what it does happens in one place, the **StGit window**. It lists your p
 3. Open a file of a Git repository, and press <Key command="stgit.open">Ctrl+C Ctrl+I</Key>, or run **StGit: Open and Focus the StGit Patch Editor** from the Command Palette.
 4. If the branch has no stack yet, the window offers to initialize it. Click the arrow next to "Initialize this branch for StGit".
 
-In the StGit window, press <Key command="stgit.help">h</Key> to list every command it has.
+In the StGit window, press <Key command="stgit.help">h</Key> to list every command it has. The guide shows the default keys; in VS Code, click a key to see yours.
 
 ## Your first patch
 

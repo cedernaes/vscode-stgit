@@ -2,6 +2,10 @@
 
 Keys work while the StGit window has the keyboard, unless they are listed under another place. Two keys separated by a space, such as `t u`, are pressed one after the other.
 
+The keys here are the default ones, named as on a US keyboard; with another layout, a key may type something else. In VS Code, click a key to see the one you have, in your layout, in **Keyboard Shortcuts**, where you can change it too. <KeyboardShortcuts>Keyboard Shortcuts</KeyboardShortcuts> lists all of StGit's keys.
+
+The keys that move around the StGit window are part of it, and can't be changed: the arrow keys, `j` and `k`, **Space**, **Enter**, **Home**, **End**, **Page Up**, **Page Down**, `{` and `}`.
+
 ## Anywhere
 
 | Key                                                     | Does                                            |

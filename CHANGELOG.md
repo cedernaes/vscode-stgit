@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press `t n`, or use the View menu, to show the name of each patch before its description. The `stgit.showPatchNames` setting shows them from the start.
 - Press `t i`, or use the View menu, to list the files that Git ignores in the Work Tree. A folder that is ignored as a whole is one row. Press `i` on an ignored file to stage it anyway. The `stgit.showIgnoredFiles` setting lists them from the start.
 - Press `t w`, or use the View menu, to move the Index and Work Tree above the patches or below all of them, instead of between the applied and unapplied patches. The `stgit.indexPosition` setting chooses where they start.
-- A [user guide](docs/index.md) explains each feature and its keys. Run **StGit: Open the User Guide**, which `h` lists, to read it in VS Code.
+- A [user guide](docs/index.md) explains each feature and its keys. Run **StGit: Open the User Guide**, which `h` lists, to read it in VS Code, where clicking a key shows your own key for it in Keyboard Shortcuts.
 
 ### Changed
 
