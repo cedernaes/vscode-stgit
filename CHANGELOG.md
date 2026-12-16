@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-16
+
 ### Added
 
 - Press `Ctrl+C Enter` on a file of a patch to open the file as that patch has it, read-only. On a file of the Index, it opens the staged version.
