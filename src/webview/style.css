@@ -364,8 +364,8 @@ tr.selected .mark {
     color: var(--vscode-button-foreground);
 }
 :root:has(.review-details) {
-    --stgit-review-height: 50vh;
-    scroll-padding-bottom: var(--stgit-review-height);
+    /* The height of the Review mode details, which the web view measures */
+    scroll-padding-bottom: var(--stgit-review-height, 40vh);
 }
 #root:has(.review-details) {
     display: flex;
@@ -391,7 +391,7 @@ tr.selected .mark {
     flex: 0 0 auto;
     flex-direction: column;
     box-sizing: border-box;
-    height: var(--stgit-review-height);
+    max-height: 40vh;
     margin-top: auto;
     border-top: 1px solid var(--vscode-focusBorder);
     background: var(--vscode-editor-background);

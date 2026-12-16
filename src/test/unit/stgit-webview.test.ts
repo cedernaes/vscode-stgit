@@ -1059,6 +1059,23 @@ suite("StGit webview", () => {
             }),
         });
         dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        // jsdom has no layout, so an element only resizes when a test says so with resize()
+        const resizeObservers = new Set<() => void>();
+        Object.defineProperty(dom.window, "ResizeObserver", {
+            value: class {
+                private readonly notify: () => void;
+                constructor(callback: (entries: [], observer: unknown) => void) {
+                    this.notify = () => callback([], this);
+                }
+                observe() {
+                    resizeObservers.add(this.notify);
+                }
+                disconnect() {
+                    resizeObservers.delete(this.notify);
+                }
+            },
+        });
+        const resize = () => resizeObservers.forEach((notify) => notify());
         dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
         await until(() => messages.some((message) => message.type === "ready"));
         const render = (state: StGitViewState) => {
@@ -1072,7 +1089,7 @@ suite("StGit webview", () => {
             dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "fileMotionFinished", selectionVersion } }));
         };
         const selectedRow = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
-        return { dom, document: dom.window.document, messages, view, render, selectedRow, navigate, finishFileMotion };
+        return { dom, document: dom.window.document, messages, view, render, selectedRow, navigate, finishFileMotion, resize };
     }
 
     test("shows line counts only in the review overview and preserves the totals while navigating files", async () => {
@@ -1167,6 +1184,49 @@ suite("StGit webview", () => {
             webview.render(host);
             await until(() => !footer());
             assert.strictEqual(webview.document.activeElement, workTree);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("keeps the selected row clear of the Review mode details, however tall their text makes them", async () => {
+        const webview = await openWebview(undefined);
+        const { document } = webview;
+        const host: StGitViewState = {
+            branch: "feature/review",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:first" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [{ id: "P:first", kind: "+", status: "+", title: "First", expanded: false, marked: false, empty: false, highlighted: false, files: [] }],
+        };
+        let detailsHeight = 120;
+        const getBoundingClientRect = webview.dom.window.HTMLElement.prototype.getBoundingClientRect;
+        webview.dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+            return this.classList.contains("review-details") ? ({ height: detailsHeight } as DOMRect) : getBoundingClientRect.call(this);
+        };
+        const scrollPadding = () => document.documentElement.style.getPropertyValue("--stgit-review-height");
+        try {
+            webview.render(host);
+            await until(() => !!webview.selectedRow());
+            assert.strictEqual(scrollPadding(), "");
+
+            webview.render({ ...host, review: { patchId: "P:first", text: "First" } });
+            await until(() => !!document.querySelector(".review-details"));
+            assert.strictEqual(scrollPadding(), "120px");
+
+            detailsHeight = 80;
+            webview.resize();
+            assert.strictEqual(scrollPadding(), "80px", "the padding follows the details when their text changes");
+
+            webview.render(host);
+            await until(() => !document.querySelector(".review-details"));
+            assert.strictEqual(scrollPadding(), "");
         } finally {
             webview.dom.window.close();
         }
@@ -2181,7 +2241,7 @@ suite("StGit webview", () => {
         const survival = {
             saved: ["selected", "selectedRef", "selectionVersion"],
             host: ["state", "currentState"],
-            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion", "menuOpen", "container"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion", "menuOpen", "container", "reviewDetails"],
         };
         const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
         const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

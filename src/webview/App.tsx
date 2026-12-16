@@ -67,6 +67,7 @@ export function App() {
     const selectionVersion = useRef(0);
     const focusOrigin = useRef<{ element: Element | null; reveal?: boolean } | null>(null);
     const pendingFileMotion = useRef<number | undefined>(undefined);
+    const reviewDetails = useRef<HTMLElement>(null);
     // What the previous incarnation of this webview saved; null once it has been restored
     const restoring = useRef<StGitWebviewState | null>(savedState);
 
@@ -218,6 +219,24 @@ export function App() {
         }
         focusOrigin.current = null;
     }, [state, selected]);
+
+    // The details are as tall as their text, so the scroll padding that keeps the selected row clear of them follows their height.
+    // Before the effect below, which reveals the selected row.
+    useLayoutEffect(() => {
+        const footer = reviewDetails.current;
+        if (!footer) {
+            return;
+        }
+        const root = document.documentElement.style;
+        const measure = () => root.setProperty("--stgit-review-height", `${footer.getBoundingClientRect().height}px`);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(footer);
+        return () => {
+            observer.disconnect();
+            root.removeProperty("--stgit-review-height");
+        };
+    }, [reviewing]);
 
     useLayoutEffect(() => {
         if (reviewing && document.activeElement?.matches("tr[data-row].selected")) {
@@ -382,7 +401,7 @@ export function App() {
             </FileCounts.Provider>
             {state?.editing && <Composer kind={state.editing.kind} />}
             {state?.review && (
-                <section className="review-details" aria-labelledby="review-heading">
+                <section className="review-details" aria-labelledby="review-heading" ref={reviewDetails}>
                     <h2 id="review-heading">
                         Review mode <span>Ctrl+R to exit</span>
                     </h2>

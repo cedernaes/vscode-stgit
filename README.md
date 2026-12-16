@@ -38,7 +38,7 @@ The [user guide](docs/index.md) explains each feature and its keys. In VS Code, 
 | `m` / `u`                                       | Mark or unmark the current patch and advance, even if its mark didn't change. Skip non-patch rows and wrap from the last patch to the first. |
 | `Ctrl+R`                                        | Toggle Review mode.                                                                                                                          |
 
-In Review mode, the side diff follows the selected patch or file without taking keyboard focus. The bottom half of the StGit pane shows details of the selected patch.
+In Review mode, the side diff follows the selected patch or file without taking keyboard focus. The bottom of the StGit pane shows details of the selected patch.
 
 ## Requirements
 
