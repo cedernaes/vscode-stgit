@@ -14,4 +14,4 @@ Search for "StGit" in VS Code's settings to change these.
 
 When you change `stgit.openLocation`, a StGit window that is open stays where it is. Close it, and it opens in the new place next time.
 
-The history of the window shows commits in the format of Git's `format.pretty` setting, if it is a one-line format.
+The history of the window shows commits in the format of Git's `format.pretty` setting, if it is `oneline`, `reference`, a format string such as `format:%h %an %s`, or the name of one of your own `pretty.<name>` formats. Each commit takes one line, without colors. With any other format, or none, the history shows the short commit ID and the subject of each commit.
