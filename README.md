@@ -14,8 +14,6 @@ Install [StGit Revived](https://marketplace.visualstudio.com/items?itemName=cede
 
 The extension also provides an Emacs-like diff mode, which among other things allows individual hunks to be applied, staged or split into smaller hunks.
 
-While the StGit window is open, it follows the repository of the active file, including files in submodules.
-
 ![Example](images/example.png)
 
 > [!TIP]
