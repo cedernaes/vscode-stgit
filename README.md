@@ -24,17 +24,6 @@ The extension also provides an Emacs-like diff mode, which among other things al
 
 The [user guide](https://cedernaes.github.io/vscode-stgit/) explains each feature and its keys. In VS Code, run **StGit: Open the User Guide**, which `h` lists.
 
-### Keyboard Navigation
-
-| Key                                             | Action                                                                                                                                       |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Down** / **Up** or `j` / `k`                  | Move between headings or files.                                                                                                              |
-| **Right** / **Left**                            | Enter a section at its first file, expanding it if needed, or return to its heading.                                                         |
-| **Space** / **Enter**                           | Expand or collapse the focused heading without moving. **Enter** on a file opens it.                                                         |
-| **Home** / **End**, **Page Up** / **Page Down** | Jump or page within the current level.                                                                                                       |
-| `{` / `}`                                       | Move to the start of the previous or next group: history, applied, Index, Work Tree, unapplied or hidden.                                    |
-| `m` / `u`                                       | Mark or unmark the current patch and advance, even if its mark didn't change. Skip non-patch rows and wrap from the last patch to the first. |
-
 ## Requirements
 
 This extension requires StGit 2.0 or later (the executable is called `stg`). The tool is available in most distributions (e.g. through "`brew install stgit`" on macOS). It can also be downloaded from GitHub [here](https://stacked-git.github.io).

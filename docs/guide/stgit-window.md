@@ -38,6 +38,8 @@ Several commands work on more than one patch: squashing, deleting, moving, pushi
 - <Key command="stgit.markPatch">m</Key> marks the patch at the cursor and moves to the next patch.
 - <Key command="stgit.unmarkPatch">u</Key> unmarks it and moves to the next patch.
 
+From the last patch, both go on to the first.
+
 You can also click the circle at the start of a row.
 
 ## View options
