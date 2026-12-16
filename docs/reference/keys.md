@@ -55,16 +55,16 @@ The keys that move around the StGit window are part of it, and can't be changed:
 
 ## Diffs
 
-| Key                                                   | Does                                                  |
-| ----------------------------------------------------- | ----------------------------------------------------- |
-| <Key command="stgit.showDiff">=</Key>                 | Show the diff of the patch or file beside the window. |
-| <Key command="stgit.openDiff">Alt+=</Key>             | Show the diff and move to it.                         |
-| <Key command="stgit.openDiffEditor">Shift+=</Key>     | Show VS Code's side-by-side diff of the file.         |
-| <Key command="stgit.showDiffRange">d r</Key>          | Show one diff of a range of patches.                  |
-| <Key command="stgit.openFileInPatch">o</Key>          | Open the file as the patch has it.                    |
-| <Key command="stgit.highlightFile">f</Key>            | Highlight the patches that change the file.           |
-| <Key command="stgit.cancelHighlighting">Shift+F</Key> | Remove the highlighting.                              |
-| <Key command="stgit.toggleReviewMode">Ctrl+R</Key>    | Enter or leave Review mode.                           |
+| Key                                                     | Does                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------- |
+| <Key command="stgit.showDiff">=</Key>                   | Show the diff of the patch or file beside the window. |
+| <Key command="stgit.openDiff">Alt+=</Key>               | Show the diff and move to it.                         |
+| <Key command="stgit.openDiffEditor">Shift+=</Key>       | Show VS Code's side-by-side diff of the file.         |
+| <Key command="stgit.showDiffRange">d r</Key>            | Show one diff of a range of patches.                  |
+| <Key command="stgit.openFileInPatch">Ctrl+C Enter</Key> | Open the file as the patch has it.                    |
+| <Key command="stgit.highlightFile">f</Key>              | Highlight the patches that change the file.           |
+| <Key command="stgit.cancelHighlighting">Shift+F</Key>   | Remove the highlighting.                              |
+| <Key command="stgit.toggleReviewMode">Ctrl+R</Key>      | Enter or leave Review mode.                           |
 
 ## In a diff
 

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Press `o` on a file of a patch to open the file as that patch has it, read-only. On a file of the Index, it opens the staged version.
+- Press `Ctrl+C Enter` on a file of a patch to open the file as that patch has it, read-only. On a file of the Index, it opens the staged version.
 - Press `Ctrl+U >` or `Ctrl+U <` to push or pop several patches at once, or all of them. Pick how many from a list, or type the number.
 - Press `{` or `}` to move to the start of the previous or next group of rows: history, applied, Index, Work Tree, unapplied or hidden.
 - Press `d r` to see one diff of a range of patches: mark the first patch with `m`, move to the last one, and press `d r`.

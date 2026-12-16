@@ -1202,6 +1202,38 @@ suite("StGit webview", () => {
         }
     });
 
+    test("leaves the key after Ctrl+C to VS Code, which takes Ctrl+C Enter for opening the file as the patch has it", async () => {
+        const webview = await openWebview(undefined);
+        const file = { path: "file.txt", kind: "M" as const, srcMode: "100644", destMode: "100644", highlighted: false };
+        const commands = () => webview.messages.filter((message) => message.type === "command").length;
+        try {
+            webview.render({
+                branch: "feature/chords",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "P:first", path: "file.txt" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [{ id: "P:first", kind: "+", status: "+", title: "First", expanded: true, marked: false, empty: false, highlighted: false, files: [file] }],
+            });
+            await until(() => webview.selectedRow()?.dataset.path === "file.txt");
+            webview.selectedRow()!.focus();
+            pressKey(webview.dom, "Control", { ctrlKey: true });
+            pressKey(webview.dom, "c", { ctrlKey: true });
+            assert.strictEqual(pressKey(webview.dom, "Enter"), false, "VS Code gets the Enter of Ctrl+C Enter");
+            assert.strictEqual(commands(), 0, "the file is not opened as Enter opens it");
+
+            assert.strictEqual(pressKey(webview.dom, "Enter"), true);
+            assert.deepStrictEqual(webview.messages.at(-1), { type: "command", command: "stgit.toggleExpand" });
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("keeps the selected row clear of the Review mode details, however tall their text makes them", async () => {
         const webview = await openWebview(undefined);
         const { document } = webview;
@@ -2325,7 +2357,7 @@ suite("StGit webview", () => {
         const survival = {
             saved: ["selected", "selectedRef", "selectionVersion", "reviewHeight"],
             host: ["state", "currentState"],
-            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion", "menuOpen", "container", "reviewDetails", "drag", "dragging"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion", "menuOpen", "container", "reviewDetails", "drag", "dragging", "afterCtrlC"],
         };
         const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
         const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

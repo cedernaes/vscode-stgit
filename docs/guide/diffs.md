@@ -2,13 +2,13 @@
 
 ## See what changed
 
-| Key                                               | Shows                                                                                                       |
-| ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| <Key command="stgit.showDiff">=</Key>             | The diff of the patch, commit or file at the cursor, beside the StGit window. The cursor stays where it is. |
-| <Key command="stgit.openDiff">Alt+=</Key>         | The same, and moves the cursor to the diff.                                                                 |
-| <Key command="stgit.openDiffEditor">Shift+=</Key> | On a file, VS Code's side-by-side diff of it.                                                               |
-| <Key command="stgit.showDiffRange">d r</Key>      | One diff of a range of patches. See below.                                                                  |
-| <Key command="stgit.openFileInPatch">o</Key>      | On a file, the whole file as the patch or commit has it. See below.                                         |
+| Key                                                     | Shows                                                                                                       |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| <Key command="stgit.showDiff">=</Key>                   | The diff of the patch, commit or file at the cursor, beside the StGit window. The cursor stays where it is. |
+| <Key command="stgit.openDiff">Alt+=</Key>               | The same, and moves the cursor to the diff.                                                                 |
+| <Key command="stgit.openDiffEditor">Shift+=</Key>       | On a file, VS Code's side-by-side diff of it.                                                               |
+| <Key command="stgit.showDiffRange">d r</Key>            | One diff of a range of patches. See below.                                                                  |
+| <Key command="stgit.openFileInPatch">Ctrl+C Enter</Key> | On a file, the whole file as the patch or commit has it. See below.                                         |
 
 For a patch or commit, the diff starts with how many lines each file gains and loses.
 
@@ -24,7 +24,7 @@ The range goes from the lowest to the highest of the marked patches and the one 
 
 ## A file as a patch has it
 
-<Key command="stgit.openFileInPatch">o</Key> on a file opens the file as it is in that patch or commit, read-only. On a file of the Index, it opens the staged version, and on the Work Tree, the file itself.
+<Key command="stgit.openFileInPatch">Ctrl+C Enter</Key> on a file opens the file as it is in that patch or commit, read-only. On a file of the Index, it opens the staged version, and on the Work Tree, the file itself.
 
 ## Work with hunks
 

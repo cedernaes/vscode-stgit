@@ -585,7 +585,7 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
-                "key": "o",
+                "key": "ctrl+c enter",
                 "command": "stgit.openFileInPatch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },

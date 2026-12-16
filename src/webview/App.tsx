@@ -68,6 +68,8 @@ export function App() {
     const focusOrigin = useRef<{ element: Element | null; reveal?: boolean } | null>(null);
     const pendingFileMotion = useRef<number | undefined>(undefined);
     const reviewDetails = useRef<HTMLElement>(null);
+    // Whether the last key was Ctrl+C, which starts chords of VS Code's keybindings
+    const afterCtrlC = useRef(false);
     // The height that the Review mode details were dragged to; undefined fits them to their text
     const [reviewHeight, setReviewHeight] = useState(savedState.reviewHeight);
     // What the previous incarnation of this webview saved; null once it has been restored
@@ -249,6 +251,15 @@ export function App() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) {
+                return;
+            }
+            // The key after Ctrl+C ends a chord, such as Ctrl+C Enter, and is VS Code's to handle
+            const endsChord = afterCtrlC.current;
+            afterCtrlC.current = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "c";
+            if (endsChord) {
+                return;
+            }
             if (state?.editing && event.key === "Escape") {
                 event.preventDefault();
                 api.postMessage({ type: "cancel" });
