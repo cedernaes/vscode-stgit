@@ -38,15 +38,16 @@ suite("User guide", () => {
         assert.ok(page.includes(`/blob/v${manifest.version}/CHANGELOG.md`), "with the changelog of that version");
     });
 
-    test("is deployed to GitHub Pages with each release, under the name of the repository", () => {
+    test("is deployed to GitHub Pages with each push to main and each release, under the name of the repository", () => {
         const workflows = path.resolve(__dirname, "../../../.github/workflows");
         const release = readFileSync(path.join(workflows, "release.yml"), "utf8");
         const guide = readFileSync(path.join(workflows, "guide.yml"), "utf8");
+        assert.match(guide, /\n {4}push:\n {8}branches:\n {12}- main\n/, "it deploys each push to main");
+        // The release workflow's push of the release commit starts no workflow
         const job = release.slice(release.indexOf("\n    guide:\n"));
         assert.match(job, /uses: \.\/\.github\/workflows\/guide\.yml/);
-        assert.match(job, /tag: \$\{\{ needs\.release\.outputs\.tag \}\}/);
         assert.match(job, /if: \$\{\{ !inputs\.dry_run \}\}/);
-        assert.match(guide, /ref: \$\{\{ inputs\.tag \}\}/, "it builds the guide of the release");
+        assert.match(guide, /ref: \$\{\{ github\.ref \}\}/, "it builds the tip of main, with the version of the release");
         const [, base, outDir] = guide.match(/vitepress build docs --base "([^"]*)" --outDir (\S+)/) ?? [];
         assert.strictEqual(base, "/${GITHUB_REPOSITORY#*/}/");
         assert.match(guide, new RegExp(`path: ${outDir}\n`), "it deploys what it built");

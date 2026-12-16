@@ -156,5 +156,3 @@ jobs:
             pages: write
             id-token: write
         uses: ./.github/workflows/guide.yml
-        with:
-            tag: ${{ needs.release.outputs.tag }}

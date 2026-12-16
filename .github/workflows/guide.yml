@@ -1,25 +1,19 @@
 name: User guide
 
-# Builds the user guide and deploys it to GitHub Pages. The release workflow
-# calls it once the release is tagged, so that the guide on the web describes
-# the released extension, and it can also be dispatched by hand, such as to
-# deploy the guide of a release again.
+# Builds the user guide and deploys it to GitHub Pages with each push to main.
+# The guide names the most recent release, as main's package.json has the
+# version of the release workflow's last release commit. That workflow pushes
+# the commit with its own token, which starts no workflow, so it calls this one
+# afterwards. It can also be dispatched by hand.
 #
 # GitHub Pages must take the site from GitHub Actions: Settings > Pages >
 # Build and deployment > Source.
 on:
+    push:
+        branches:
+            - main
     workflow_call:
-        inputs:
-            tag:
-                description: The release tag whose guide to deploy
-                type: string
-                required: true
     workflow_dispatch:
-        inputs:
-            tag:
-                description: The release tag whose guide to deploy, e.g. v1.2.3
-                type: string
-                required: true
 
 permissions:
     contents: read
@@ -35,7 +29,9 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  ref: ${{ inputs.tag }}
+                  # The tip of the branch: when the release workflow calls this
+                  # one, the commit it started on comes before the release commit.
+                  ref: ${{ github.ref }}
 
             - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
               with:
