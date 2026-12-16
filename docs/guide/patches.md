@@ -9,7 +9,7 @@ A patch is a commit on the stack. You can change any patch at any time, not only
 
 In the message editor, the lines above the message say the patch's name, author and date, which you can change. Leave the name empty to have StGit make one from the message. An empty message creates no patch.
 
-To cancel, click **Cancel** in the StGit window, or press <Key command="stgit.cancel">Escape</Key> there. Closing the editor without saving cancels too; closing it after saving commits.
+To cancel, click **Cancel** in the StGit window, or press <Key command="stgit.cancel">Escape</Key> there. Closing the editor without saving cancels too; closing it after saving commits. Closing the StGit window also closes the editor, and loses the message without asking. Cancel first if you want to be asked.
 
 ## Add changes to a patch
 
