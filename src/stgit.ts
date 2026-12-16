@@ -1185,22 +1185,36 @@ class StGitDoc {
     showDiff() {
         return this.showDiffWithOpts({ preserveFocus: true });
     }
-    // One diff of the changes from the lowest to the highest of the marked patches and the one at the cursor
+    // One diff of the changes of a range of patches and commits: from the marked patch, or the one at the cursor, to one
+    // picked from a list, which starts with the one at the cursor
     async showDiffRange() {
         const line = [...this.history, ...this.applied];
         const marked = this.patches.filter((p) => p.marked);
-        if (marked.some((p) => !line.includes(p))) {
+        if (marked.length > 1) {
+            info("Mark only the patch to start the range from, or none to start from the one at the cursor.");
+            return;
+        }
+        const start = marked[0] ?? this.curPatch;
+        if (!start || !line.includes(start)) {
             info("A range can only have applied patches and history commits in it.");
             return;
         }
-        const cursor = this.curPatch && line.includes(this.curPatch) ? [this.curPatch] : [];
-        const ends = [...marked, ...cursor].map((p) => line.indexOf(p));
-        if (!ends.length) {
-            info("Mark the first patch of the range, then move to the last one.");
+        const cursor = this.curPatch && this.curPatch !== start && line.includes(this.curPatch) ? this.curPatch : undefined;
+        const others = line.filter((p) => p !== start && p !== cursor);
+        const items = [...(cursor ? [cursor] : []), ...others].map((p) => ({
+            label: p.title,
+            description: [p.kind === "H" ? "" : p.label, p === cursor ? "at the cursor" : ""].filter((part) => part).join(", "),
+            patch: p,
+        }));
+        if (!items.length) {
+            info("There is no other patch or commit for the range to end at.");
             return;
         }
-        const first = line[Math.min(...ends)].commitSha!;
-        const last = line[Math.max(...ends)].commitSha!;
+        const picked = await window.showQuickPick(items, { placeHolder: `The other end of the range from ${start.title}`, matchOnDescription: true });
+        if (!picked) {
+            return;
+        }
+        const [first, last] = [start, picked.patch].sort((a, b) => line.indexOf(a) - line.indexOf(b)).map((p) => p.commitSha!);
         const uri = vscode.Uri.parse(`stgit-diff:///diff-${first.slice(0, 5)}..${last.slice(0, 5)}#from=${first},to=${last}`);
         await openAndShowDiffDocument(uri, { viewColumn: await this.diffViewColumn(), preserveFocus: true });
     }

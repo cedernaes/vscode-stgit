@@ -16,11 +16,10 @@ For a patch or commit, the diff starts with how many lines each file gains and l
 
 <Key command="stgit.showDiffRange">d r</Key> shows the changes of several patches together, as one diff: what the branch gains from the first of them to the last.
 
-1. Put the cursor on the first patch of the range, and press <Key command="stgit.markPatch">m</Key> to mark it.
-2. Move to the last patch of the range.
-3. Press <Key command="stgit.showDiffRange">d r</Key>.
+1. Put the cursor on one end of the range, or mark it with <Key command="stgit.markPatch">m</Key>.
+2. Press <Key command="stgit.showDiffRange">d r</Key>, and pick the other end from the list. If the cursor is on another patch than the marked one, that patch comes first.
 
-The range goes from the lowest to the highest of the marked patches and the one at the cursor, so you can also mark both ends, or more. It can start at a commit of the history. Unapplied patches can't be in a range, as they aren't part of the branch.
+The range starts from the marked patch, or from the one at the cursor if none is marked. Either end can be a commit of the history. Unapplied patches can't be in a range, as they aren't part of the branch.
 
 ## A file as a patch has it
 

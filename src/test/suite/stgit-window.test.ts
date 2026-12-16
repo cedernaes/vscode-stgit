@@ -281,20 +281,34 @@ suite("The StGit window", function () {
         }
     });
 
-    test("shows one diff of a range of patches", async () => {
+    test("shows one diff of a range from the marked patch, or the one at the cursor, to one picked from a list", async () => {
+        type Item = vscode.QuickPickItem;
         const diff = () => vscode.window.visibleTextEditors.find((editor) => editor.document.uri.scheme === "stgit-diff")?.document;
+        const offer = (items: Item[]) => items.map((item) => [item.label.replace(/^[0-9a-f]+ .*initial$/, "initial"), item.description]);
         for (const name of ["one", "two", "three"]) {
             run("stg", "new", "-m", name, name);
             await fs.writeFile(path.join(dir, `${name}.txt`), `${name}\n`);
             run("git", "add", `${name}.txt`);
             run("stg", "refresh", "--index");
         }
-        const [one, three] = ["one", "three"].map((name) => run("stg", "id", name).trim());
+        run("stg", "new", "-m", "unapplied", "unapplied");
+        run("stg", "pop", "unapplied");
+        const [one, two, three] = ["one", "two", "three"].map((name) => run("stg", "id", name).trim());
+        const initial = run("git", "rev-list", "--max-parents=0", "HEAD").trim();
         try {
             await moveCursor({ patchId: "P:one" });
             await vscode.commands.executeCommand("stgit.markPatch");
             await moveCursor({ patchId: "P:three" });
-            await vscode.commands.executeCommand("stgit.showDiffRange");
+            const offered = await picking<Item>((items) => items[0], "stgit.showDiffRange");
+            assert.deepStrictEqual(
+                offer(offered),
+                [
+                    ["three", "three, at the cursor"],
+                    ["initial", ""],
+                    ["two", "two"],
+                ],
+                "the patch at the cursor comes first, and neither the marked nor the unapplied patch is offered",
+            );
             await until("the diff of the range opens", () => diff()?.uri.fragment === `from=${one},to=${three}`);
             const text = diff()!.getText();
             assert.match(text, /3 files changed, 3 insertions/);
@@ -303,14 +317,32 @@ suite("The StGit window", function () {
             }
 
             // From the first commit of the repository, which has no parent, to the marked patch
-            const initial = run("git", "rev-list", "--max-parents=0", "HEAD").trim();
             await moveCursor({ patchId: `H:${initial}` });
-            await vscode.commands.executeCommand("stgit.showDiffRange");
+            await picking<Item>((items) => items[0], "stgit.showDiffRange");
             await until("the diff from the first commit opens", () => diff()?.uri.fragment === `from=${initial},to=${one}`);
             assert.match(diff()!.getText(), /2 files changed, 2 insertions/);
+
+            // With nothing marked, from the patch at the cursor
+            await moveCursor({ patchId: "P:one" });
+            await vscode.commands.executeCommand("stgit.unmarkPatch");
+            await moveCursor({ patchId: "P:three" });
+            const fromCursor = await picking<Item>((items) => items.find((item) => item.label === "two"), "stgit.showDiffRange");
+            assert.deepStrictEqual(offer(fromCursor), [
+                ["initial", ""],
+                ["one", "one"],
+                ["two", "two"],
+            ]);
+            await until("the diff up to the patch at the cursor opens", () => diff()?.uri.fragment === `from=${two},to=${three}`);
+
+            for (const patchId of ["P:one", "P:two"]) {
+                await moveCursor({ patchId });
+                await vscode.commands.executeCommand("stgit.markPatch");
+            }
+            await until("both patches are marked", () => view()?.rows.filter((row) => row.marked).length === 2);
+            assert.deepStrictEqual(await picking<Item>((items) => items[0], "stgit.showDiffRange"), [], "two marked patches are no range to pick an end for");
         } finally {
             await vscode.commands.executeCommand("workbench.action.closeEditorsInOtherGroups");
-            run("stg", "delete", "--", "one", "two", "three");
+            run("stg", "delete", "--", "one", "two", "three", "unapplied");
         }
     });
 

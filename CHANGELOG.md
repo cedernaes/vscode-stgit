@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Press `Ctrl+C Enter` on a file of a patch to open the file as that patch has it, read-only. On a file of the Index, it opens the staged version.
 - Press `Ctrl+U >` or `Ctrl+U <` to push or pop several patches at once, or all of them. Pick how many from a list, or type the number.
 - Press `{` or `}` to move to the start of the previous or next group of rows: history, applied, Index, Work Tree, unapplied or hidden.
-- Press `d r` to see one diff of a range of patches: mark the first patch with `m`, move to the last one, and press `d r`.
+- Press `d r` to see one diff of a range of patches: from the marked patch, or the one at the cursor, to one you pick from a list.
 - Press `!` to run a StGit command, or `Ctrl+U !` for a Git command. The command starts with the names of the marked patches, or of the patch at the cursor (for Git, their commit IDs). Its output is in the "StGit Command" output.
 - A View menu (the eye button in the header of the StGit window) lists what the window can show, checked if it does, with the keys that toggle each.
 - Press `t n`, or use the View menu, to show the name of each patch before its description. The `stgit.showPatchNames` setting shows them from the start.
