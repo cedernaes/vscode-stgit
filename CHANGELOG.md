@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Review mode takes up less room:
     - The details of the patch are only as tall as their text, up to 40% of the StGit window instead of half of it.
     - Drag the top edge of the details to make them taller or shorter. Double-click it to fit them to their text again.
+    - Leaving Review mode with `Ctrl+R` closes its diff beside the StGit window.
 
 ### Fixed
 

@@ -454,6 +454,8 @@ class StGitDoc {
     private changesLoadFailed?: true;
     private reviewDetails: { sha: string; reader: RepoReader; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | undefined;
     private reviewPreview: { uri: string; reader: RepoReader } | undefined;
+    // The diff that Review mode last showed beside the pane, which leaving Review mode closes
+    private reviewShown: vscode.Uri | undefined;
 
     private get mainViewColumn(): vscode.ViewColumn {
         return paneViewColumn(this.panel) ?? vscode.ViewColumn.One;
@@ -1211,9 +1213,15 @@ class StGitDoc {
             return;
         }
         this.reviewing = !this.reviewing;
+        const shown = this.reviewShown;
         const updating = this.updateReview();
         this.notifyDirty();
         await updating;
+        if (!this.reviewing && shown) {
+            const tabs = window.tabGroups.all.flatMap((group) => group.tabs);
+            const diffs = tabs.filter((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === shown.toString());
+            await window.tabGroups.close(diffs, true);
+        }
     }
     private reviewText(): string {
         const patch = this.curPatch;
@@ -1286,6 +1294,9 @@ class StGitDoc {
     async updateReview(refreshChanges = false) {
         const patch = this.reviewing ? this.curPatch : null;
         const sha = patch?.commitSha ?? null;
+        if (!this.reviewing) {
+            this.reviewShown = undefined;
+        }
         void this.loadReviewDetails(patch);
         if (!patch || !this.panel.active) {
             this.reviewPreview = undefined;
@@ -1319,6 +1330,7 @@ class StGitDoc {
             const viewColumn = await this.diffViewColumn();
             if (isCurrent()) {
                 await window.showTextDocument(document, { viewColumn, preview: true, preserveFocus: true });
+                this.reviewShown = uri;
             }
         } catch (error) {
             if (!this.disposed && this.reviewPreview === preview) {
