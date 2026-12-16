@@ -34,10 +34,6 @@ This extension requires StGit 2.0 or later (the executable is called `stg`). The
 
 ## Configuration
 
-### StGit Pane Location
-
-Set `stgit.openLocation` to `rightmost` (the default, the rightmost existing editor group), `leftmost` (the first group), `beside` (beside the active editor group), `current` (the active group), or `group1` through `group9`. Group positions depend on the editor layout. If the chosen group doesn't exist, VS Code opens the pane in the next available group instead. The setting applies when opening a new pane; reopening an existing pane focuses it where it is. Close the pane to apply a changed setting.
-
 ### Git History Format
 
 Git history entries use the effective `format.pretty` Git configuration. Custom `format:` and `tformat:` values and named `pretty.<name>` aliases are supported. Multiline output is flattened to one line, and terminal colors are omitted. If no reusable one-line format is configured, the extension uses `%h   %s`.

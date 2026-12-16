@@ -12,4 +12,6 @@ Search for "StGit" in VS Code's settings to change these.
 | `stgit.stgitExecutable`  | `stg`       | The StGit program to run.                                                                                                                                                                                                                                |
 | `stgit.gitExecutable`    | `git`       | The Git program to run.                                                                                                                                                                                                                                  |
 
+When you change `stgit.openLocation`, a StGit window that is open stays where it is. Close it, and it opens in the new place next time.
+
 The history of the window shows commits in the format of Git's `format.pretty` setting, if it is a one-line format.
