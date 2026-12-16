@@ -1,6 +1,11 @@
 // The user guide. `npm run compile`, with compile:docs, builds it into out/guide, and `npm run docs:dev` serves it with
 // hot reload while it is written.
+import { readFileSync } from "fs";
 import { defineConfig } from "vitepress";
+
+// The guide describes the version of the extension it is built with
+const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+const changelog = `${manifest.repository.url}/blob/v${manifest.version}/CHANGELOG.md`;
 
 // The panel asks for the theme of VS Code, light or dark, with ?appearance= in the address of the page. This runs
 // before VitePress reads the theme from the same place in local storage.
@@ -25,6 +30,7 @@ export default defineConfig({
             { text: "Guide", link: "/" },
             { text: "Keys", link: "/reference/keys" },
             { text: "Settings", link: "/reference/settings" },
+            { text: `v${manifest.version}`, items: [{ text: "Changelog", link: changelog }] },
         ],
         sidebar: [
             {

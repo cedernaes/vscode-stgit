@@ -31,6 +31,13 @@ suite("User guide", () => {
         assert.deepStrictEqual(wrong, []);
     });
 
+    test("says which version of the extension it describes", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const page = readFileSync(path.resolve(__dirname, "../../../out/guide/index.html"), "utf8");
+        assert.ok(page.includes(`>v${manifest.version}<`), `the guide shows v${manifest.version}`);
+        assert.ok(page.includes(`/blob/v${manifest.version}/CHANGELOG.md`), "with the changelog of that version");
+    });
+
     test("has every page in its sidebar", () => {
         const pages = readdirSync(docs, { recursive: true, encoding: "utf8" })
             .filter((file) => file.endsWith(".md"))
