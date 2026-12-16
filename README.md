@@ -24,7 +24,7 @@ While the StGit window is open, it follows the repository of the active file, in
 > command. In the `StGit` window, press `h` to list all available StGit
 > operations.
 
-The [user guide](docs/index.md) explains each feature and its keys. In VS Code, run **StGit: Open the User Guide**, which `h` lists.
+The [user guide](https://cedernaes.github.io/vscode-stgit/) explains each feature and its keys. In VS Code, run **StGit: Open the User Guide**, which `h` lists.
 
 ### Keyboard Navigation
 
@@ -60,7 +60,7 @@ Git history entries use the effective `format.pretty` Git configuration. Custom 
 
 ## Development
 
-Starting any Extension Development Host debug configuration builds both the extension and the React webview before starting the background watch task. The watch task also starts a Vite dev server, which the StGit panel in the development host loads the webview from: edits to its components and styles apply in place, keeping the state of the view, and other webview edits reload the panel, keeping its selection and scroll position. For extension-host code changes, reload the Extension Development Host window to load the newly compiled code. Run `npm run compile` for a one-off build or `npm run watch` outside debugging; restart an older watch process after changing the build scripts. `npm run compile` also builds the user guide in `docs/` with VitePress, which fails on a broken link; `npm run docs:dev` serves the guide at http://localhost:5181 with hot reload while you write it. The watch task starts that server too, and **StGit: Open the User Guide** in the Extension Development Host shows the guide from it, so edits to `docs/` show at once. `npm run test:unit` includes a DOM test of the compiled webview; `npm run test:stgit` runs every StGit command line of the extension against the `stg` on your `PATH`, without VS Code; `npm test` runs the VS Code extension-host suite when its test executable is available.
+Starting any Extension Development Host debug configuration builds both the extension and the React webview before starting the background watch task. The watch task also starts a Vite dev server, which the StGit panel in the development host loads the webview from: edits to its components and styles apply in place, keeping the state of the view, and other webview edits reload the panel, keeping its selection and scroll position. For extension-host code changes, reload the Extension Development Host window to load the newly compiled code. Run `npm run compile` for a one-off build or `npm run watch` outside debugging; restart an older watch process after changing the build scripts. `npm run compile` also builds the user guide in `docs/` with VitePress, which fails on a broken link, and each release deploys it to GitHub Pages; `npm run docs:dev` serves the guide at http://localhost:5181 with hot reload while you write it. The watch task starts that server too, and **StGit: Open the User Guide** in the Extension Development Host shows the guide from it, so edits to `docs/` show at once. `npm run test:unit` includes a DOM test of the compiled webview; `npm run test:stgit` runs every StGit command line of the extension against the `stg` on your `PATH`, without VS Code; `npm test` runs the VS Code extension-host suite when its test executable is available.
 
 ## Known Issues
 
