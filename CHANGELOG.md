@@ -30,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Drag the top edge of the details to make them taller or shorter. Double-click it to fit them to their text again.
     - Leaving Review mode with `Ctrl+R` closes its diff beside the StGit window.
 
+### Removed
+
+- The **StGit: Create Branch** command and its key `Ctrl+C Shift+B`. Pick **Create new branch** in the list of `Shift+B` instead, which also takes uncommitted changes along now.
+
 ### Fixed
 
 - Hidden patches are now listed with the unapplied patches, below the Work Tree. They used to be treated as applied, so the last hidden patch was taken for the top patch, and pop, commit and refresh acted on hidden patches.

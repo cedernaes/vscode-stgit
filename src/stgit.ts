@@ -1360,7 +1360,7 @@ class StGitDoc {
         await run("stg", stg.newPatch("New patch"));
         this.reload();
     }
-    async createBranch() {
+    private async createBranch() {
         const branch = await window.showInputBox({
             prompt: `Enter branch name`,
         });
@@ -1965,7 +1965,6 @@ class StGitMode {
             cmd("repair", () => this.stgit?.repair()),
             cmd("initializeBranch", () => this.stgit?.initializeBranch()),
             cmd("refreshSpecific", () => this.stgit?.refreshSpecific()),
-            cmd("createBranch", () => this.stgit?.createBranch()),
             cmd("switchBranch", () => this.stgit?.switchBranch()),
             cmd("rebase", () => this.stgit?.rebase()),
             cmd("gitFetch", () => this.stgit?.gitFetch()),

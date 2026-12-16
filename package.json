@@ -303,11 +303,6 @@
                 "title": "Mark Merge Conflict as Resolved"
             },
             {
-                "command": "stgit.createBranch",
-                "category": "StGit",
-                "title": "Create Branch"
-            },
-            {
                 "command": "stgit.switchBranch",
                 "category": "StGit",
                 "title": "Switch Branch"
@@ -567,11 +562,6 @@
             {
                 "key": "shift+m",
                 "command": "stgit.movePatchesTo",
-                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
-            },
-            {
-                "key": "ctrl+c shift+b",
-                "command": "stgit.createBranch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {

@@ -2,11 +2,9 @@
 
 ## Switch branches
 
-<Key command="stgit.switchBranch">Shift+B</Key> lists the local branches. Pick one to switch to it, or pick **Create new branch**.
+<Key command="stgit.switchBranch">Shift+B</Key> lists the local branches. Pick one to switch to it, or pick **Create new branch** to create a branch where you are, with a stack of its own, and switch to it.
 
 Your uncommitted changes come along to the other branch. If they clash with it, because the branches have different versions of a file you have changed, the window offers to switch anyway and merge your changes into the other branch. Where they conflict, the files are left with conflicts to resolve, as described in [Conflicts](changes.md#conflicts).
-
-<Key command="stgit.createBranch">Ctrl+C Shift+B</Key> creates a branch where you are and switches to it, with a stack of its own.
 
 ## Rebase
 

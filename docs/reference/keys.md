@@ -95,7 +95,6 @@ The keys that move around the StGit window are part of it, and can't be changed:
 | Key                                                      | Does                                     |
 | -------------------------------------------------------- | ---------------------------------------- |
 | <Key command="stgit.switchBranch">Shift+B</Key>          | Switch to another branch, or create one. |
-| <Key command="stgit.createBranch">Ctrl+C Shift+B</Key>   | Create a branch.                         |
 | <Key command="stgit.rebase">Ctrl+C Ctrl+B</Key>          | Rebase the stack onto another branch.    |
 | <Key command="stgit.gitFetch">Ctrl+C f</Key>             | Fetch.                                   |
 | <Key command="stgit.gitPush">Ctrl+C p</Key>              | Push.                                    |

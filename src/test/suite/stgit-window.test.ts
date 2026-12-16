@@ -206,6 +206,25 @@ suite("The StGit window", function () {
         }
     });
 
+    test("creates a branch from the list of Shift+B, with the uncommitted changes", async () => {
+        const branch = run("git", "branch", "--show-current").trim();
+        try {
+            await fs.writeFile(path.join(dir, "file.txt"), "changed\n");
+            await moveCursor({ patchId: "W:", path: "file.txt" });
+            const offered = await picking(
+                (items) => items[0],
+                () => typing(() => "created", "stgit.switchBranch"),
+            );
+            assert.match(offered[0], /Create new branch/);
+            assert.strictEqual(run("git", "branch", "--show-current").trim(), "created");
+            assert.strictEqual(await fs.readFile(path.join(dir, "file.txt"), "utf8"), "changed\n");
+            assert.strictEqual(run("stg", "series"), "", "the branch has a stack of its own");
+        } finally {
+            run("git", "switch", "-q", "--discard-changes", branch);
+            run("stg", "branch", "--delete", "--force", "created");
+        }
+    });
+
     test("offers to merge uncommitted changes that clash with the other branch", async () => {
         const branch = run("git", "branch", "--show-current").trim();
         const lines = path.join(dir, "lines.txt");
