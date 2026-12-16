@@ -68,6 +68,8 @@ export function App() {
     const focusOrigin = useRef<{ element: Element | null; reveal?: boolean } | null>(null);
     const pendingFileMotion = useRef<number | undefined>(undefined);
     const reviewDetails = useRef<HTMLElement>(null);
+    // The height that the Review mode details were dragged to; undefined fits them to their text
+    const [reviewHeight, setReviewHeight] = useState(savedState.reviewHeight);
     // What the previous incarnation of this webview saved; null once it has been restored
     const restoring = useRef<StGitWebviewState | null>(savedState);
 
@@ -92,8 +94,9 @@ export function App() {
         api.setState({
             cursor: { selected: selectedRef.current, selectionVersion: selectionVersion.current },
             scrollY: window.scrollY,
+            ...(reviewHeight !== undefined && { reviewHeight }),
         });
-    }, []);
+    }, [reviewHeight]);
 
     useEffect(persist);
 
@@ -401,7 +404,13 @@ export function App() {
             </FileCounts.Provider>
             {state?.editing && <Composer kind={state.editing.kind} />}
             {state?.review && (
-                <section className="review-details" aria-labelledby="review-heading" ref={reviewDetails}>
+                <section
+                    className="review-details"
+                    aria-labelledby="review-heading"
+                    ref={reviewDetails}
+                    style={reviewHeight === undefined ? undefined : { height: reviewHeight, maxHeight: `${maxReviewShare * 100}vh` }}
+                >
+                    <ReviewSash resize={setReviewHeight} />
                     <h2 id="review-heading">
                         Review mode <span>Ctrl+R to exit</span>
                     </h2>
@@ -609,6 +618,50 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.marked === next.marked &&
         previous.empty === next.empty &&
         previous.highlighted === next.highlighted
+    );
+}
+
+// The most of the window that the Review mode details can be dragged to take
+const maxReviewShare = 0.9;
+
+// The top edge of the Review mode details, dragged like the sashes between VS Code's editors. A double-click fits the
+// details to their text again.
+function ReviewSash({ resize }: { resize: (height: number | undefined) => void }) {
+    const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+    const [dragging, setDragging] = useState(false);
+    const stop = () => {
+        drag.current = null;
+        setDragging(false);
+    };
+    return (
+        <div
+            className={dragging ? "review-sash dragging" : "review-sash"}
+            role="separator"
+            aria-orientation="horizontal"
+            // Keeps the keyboard focus on the selected row, and keeps the drag from selecting text
+            onMouseDown={(event) => event.preventDefault()}
+            onPointerDown={(event) => {
+                if (event.button !== 0) {
+                    return;
+                }
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                drag.current = { startY: event.clientY, startHeight: event.currentTarget.parentElement!.getBoundingClientRect().height };
+                setDragging(true);
+            }}
+            onPointerMove={(event) => {
+                const start = drag.current;
+                if (start) {
+                    // No shorter than the heading, which says how to leave Review mode
+                    const heading = event.currentTarget.nextElementSibling!.getBoundingClientRect().height;
+                    const height = start.startHeight + start.startY - event.clientY;
+                    resize(Math.round(Math.min(Math.max(height, heading), window.innerHeight * maxReviewShare)));
+                }
+            }}
+            onPointerUp={stop}
+            onLostPointerCapture={stop}
+            onDoubleClick={() => resize(undefined)}
+        />
     );
 }
 

@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Squashing patches with `Shift+S` lists the messages of the marked patches, all checked: uncheck those to leave out. The message editor then opens with the checked messages, to edit before squashing. It used to take the message of one of the patches, without editing.
 - Review mode takes up less room:
     - The details of the patch are only as tall as their text, up to 40% of the StGit window instead of half of it.
+    - Drag the top edge of the details to make them taller or shorter. Double-click it to fit them to their text again.
 
 ### Fixed
 

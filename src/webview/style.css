@@ -396,6 +396,25 @@ tr.selected .mark {
     border-top: 1px solid var(--vscode-focusBorder);
     background: var(--vscode-editor-background);
 }
+.review-sash {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    height: 4px;
+    cursor: ns-resize;
+    touch-action: none;
+}
+/* Shown after a moment on hover, as VS Code shows its sashes */
+.review-sash:hover,
+.review-sash.dragging {
+    background: var(--vscode-sash-hoverBorder);
+    transition: background-color 0.1s ease-out 0.3s;
+}
+.review-sash.dragging {
+    transition: none;
+}
 .review-details h2 {
     margin: 0;
     padding: 5px 10px;

@@ -164,6 +164,8 @@ export function isStGitWebviewMessage(value: unknown): value is StGitWebviewMess
 export interface StGitWebviewState {
     cursor?: Pick<StGitViewState, "selected" | "selectionVersion">;
     scrollY?: number;
+    // The height in pixels that the Review mode details were dragged to, if they were
+    reviewHeight?: number;
 }
 
 export function isStGitSelection(value: unknown): value is StGitViewState["selected"] {
@@ -176,13 +178,16 @@ export function isStGitSelection(value: unknown): value is StGitViewState["selec
 
 // Saved state may come from another version of the webview, so each field is kept only if it has the expected shape
 export function parseStGitWebviewState(raw: unknown): StGitWebviewState {
-    const { cursor, scrollY } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
+    const { cursor, scrollY, reviewHeight } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
     const state: StGitWebviewState = {};
     if (isStGitSelection(cursor?.selected) && Number.isSafeInteger(cursor.selectionVersion)) {
         state.cursor = cursor;
     }
     if (typeof scrollY === "number") {
         state.scrollY = scrollY;
+    }
+    if (typeof reviewHeight === "number" && reviewHeight >= 0 && Number.isFinite(reviewHeight)) {
+        state.reviewHeight = reviewHeight;
     }
     return state;
 }
