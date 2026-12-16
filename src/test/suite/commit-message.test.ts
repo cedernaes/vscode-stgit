@@ -100,10 +100,6 @@ suite("Writing commit messages", function () {
             assert.strictEqual(diff()?.viewColumn, side);
             assert.strictEqual(activeTab(), pane);
             assert.strictEqual(allTabs().filter((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.scheme === "stgit-diff").length, 1);
-
-            await toggleReview();
-            reviewing = false;
-            assert.strictEqual(diff()?.document.uri.fragment, `sha=${sha}`);
         } finally {
             if (reviewing) {
                 await toggleReview();
@@ -114,6 +110,31 @@ suite("Writing commit messages", function () {
             }
             run("git", "restore", "--staged", "--worktree", "file.txt");
             run("stg", "delete", "--", "review-sample");
+        }
+    });
+
+    test("leaving Review mode closes its diff, and the group that it opened for it", async () => {
+        const diffTabs = () => allTabs().filter((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.scheme === "stgit-diff");
+        const pane = vscode.window.tabGroups.activeTabGroup.activeTab;
+        assert.ok(pane?.input instanceof vscode.TabInputWebview);
+        const before = vscode.window.tabGroups.all.length;
+        let reviewing = false;
+        try {
+            await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            reviewing = true;
+            await until("Review mode opens a diff", () => diffTabs().length === 1);
+            assert.strictEqual(vscode.window.tabGroups.all.length, before + 1, `the diff opens in a group of its own: ${describeGroups()}`);
+
+            await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            reviewing = false;
+            assert.deepStrictEqual(diffTabs(), [], describeGroups());
+            assert.strictEqual(vscode.window.tabGroups.all.length, before, describeGroups());
+            assert.strictEqual(vscode.window.tabGroups.activeTabGroup.activeTab, pane, "the StGit pane keeps the focus");
+        } finally {
+            if (reviewing) {
+                await vscode.commands.executeCommand("stgit.toggleReviewMode");
+            }
+            await vscode.window.tabGroups.close(diffTabs(), true);
         }
     });
 

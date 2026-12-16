@@ -11,7 +11,7 @@ export interface StGitChangeTotals extends StGitLineCounts {
 }
 
 // The status letters of `git diff --raw`, O for an untracked file and X for any other
-export const STGIT_CHANGE_KINDS = ["M", "D", "A", "O", "U", "R", "C", "T", "X"] as const;
+export const STGIT_CHANGE_KINDS = ["M", "D", "A", "O", "I", "U", "R", "C", "T", "X"] as const;
 export type StGitChangeKind = (typeof STGIT_CHANGE_KINDS)[number];
 
 export interface StGitConflictStages {
@@ -46,6 +46,10 @@ export interface StGitViewRow {
     longMessage?: boolean;
     // The Work Tree also lists untracked files
     untracked?: boolean;
+    // The Work Tree also lists ignored files
+    ignored?: boolean;
+    // The name of a patch
+    name?: string;
     expanded: boolean;
     marked: boolean;
     empty: boolean;
@@ -63,11 +67,24 @@ export interface StGitViewState {
     selectionVersion: number;
     loading: boolean;
     // The message itself is written in a text editor of its own
-    editing: { kind: "create" | "edit" } | null;
+    editing: { kind: "create" | "edit" | "squash" } | null;
     review: { patchId: string; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | null;
     // Number of files per row id; kept apart from the rows so that a new count does not redraw a row
     fileCounts: Record<string, number>;
+    // What the View menu shows as checked
+    view?: StGitViewOptions;
 }
+
+export interface StGitViewOptions {
+    unknownFiles: boolean;
+    patchNames: boolean;
+    ignoredFiles: boolean;
+    // Where the Index and Work Tree are: above the patches, between the applied and unapplied ones, or below all of them
+    indexPosition: StGitIndexPosition;
+}
+
+export const STGIT_INDEX_POSITIONS = ["top", "middle", "bottom"] as const;
+export type StGitIndexPosition = (typeof STGIT_INDEX_POSITIONS)[number];
 
 export interface StGitNavigation {
     type: "navigate";
@@ -89,6 +106,9 @@ export const STGIT_WEBVIEW_COMMANDS = [
     "stgit.unmarkPatch",
     "stgit.initializeBranch",
     "stgit.repair",
+    "stgit.toggleShowingUnknown",
+    "stgit.toggleShowingPatchNames",
+    "stgit.toggleShowingIgnored",
 ] as const;
 export type StGitWebviewCommand = (typeof STGIT_WEBVIEW_COMMANDS)[number];
 
@@ -102,6 +122,7 @@ export type StGitWebviewMessage =
     | ({ type: "select"; selectionVersion: number } & StGitViewState["selected"])
     | { type: "setExpanded"; patchId: string; expanded: boolean }
     | { type: "fileMotion"; patchId: string; motion: StGitFileMotion; selectionVersion: number }
+    | { type: "setIndexPosition"; position: StGitIndexPosition }
     | { type: "command"; command: StGitWebviewCommand };
 
 function isSelectionVersion(value: unknown): value is number {
@@ -130,6 +151,8 @@ export function isStGitWebviewMessage(value: unknown): value is StGitWebviewMess
                 (message.motion === "enter" || message.motion === "leave" || message.motion === "next" || message.motion === "previous") &&
                 isSelectionVersion(message.selectionVersion)
             );
+        case "setIndexPosition":
+            return STGIT_INDEX_POSITIONS.includes(message.position as StGitIndexPosition);
         case "command":
             return STGIT_WEBVIEW_COMMANDS.includes(message.command as StGitWebviewCommand);
         default:
@@ -141,6 +164,8 @@ export function isStGitWebviewMessage(value: unknown): value is StGitWebviewMess
 export interface StGitWebviewState {
     cursor?: Pick<StGitViewState, "selected" | "selectionVersion">;
     scrollY?: number;
+    // The height in pixels that the Review mode details were dragged to, if they were
+    reviewHeight?: number;
 }
 
 export function isStGitSelection(value: unknown): value is StGitViewState["selected"] {
@@ -153,13 +178,16 @@ export function isStGitSelection(value: unknown): value is StGitViewState["selec
 
 // Saved state may come from another version of the webview, so each field is kept only if it has the expected shape
 export function parseStGitWebviewState(raw: unknown): StGitWebviewState {
-    const { cursor, scrollY } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
+    const { cursor, scrollY, reviewHeight } = (raw && typeof raw === "object" ? raw : {}) as Record<keyof StGitWebviewState, any>;
     const state: StGitWebviewState = {};
     if (isStGitSelection(cursor?.selected) && Number.isSafeInteger(cursor.selectionVersion)) {
         state.cursor = cursor;
     }
     if (typeof scrollY === "number") {
         state.scrollY = scrollY;
+    }
+    if (typeof reviewHeight === "number" && reviewHeight >= 0 && Number.isFinite(reviewHeight)) {
+        state.reviewHeight = reviewHeight;
     }
     return state;
 }
@@ -252,7 +280,8 @@ export function reconcileStGitViewState(previous: StGitViewState | null, incomin
     const totals = incoming.review?.totals && reuseUnchanged(previous.review?.totals, incoming.review.totals);
     const review = previous.review && incoming.review ? reuseUnchanged(previous.review, { ...incoming.review, ...(totals && { totals }) }) : incoming.review;
     const fileCounts = reuseUnchanged(previous.fileCounts, incoming.fileCounts);
-    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, review, fileCounts });
+    const view = incoming.view && reuseUnchanged(previous.view, incoming.view);
+    return reuseUnchanged(previous, { ...incoming, rows, selected, editing, review, fileCounts, ...(view && { view }) });
 }
 
 export function stgitWebviewHtml(webview: vscode.Webview, assets: { script: vscode.Uri; style: vscode.Uri }): string {

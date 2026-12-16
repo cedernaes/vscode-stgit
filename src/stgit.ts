@@ -9,11 +9,12 @@ import { formatUpstream } from "./branch-label";
 import { getStGitConfig } from "./config";
 import { openAndShowDiffDocument, openDiffDocument, refreshDiff } from "./diff-provider";
 import { EditorLayout, addColumnOnRight } from "./editor-layout";
+import { errorLine } from "./error-line";
 import { getUserConfirmation, info, log, showStatusMessage } from "./extension";
 import { getStGitVersion, uncommitFiles } from "./git";
 import { MessageEditor, paneViewColumn, registerMessageFileSystem } from "./message-editor";
 import { MutationGate } from "./mutation-gate";
-import { templateMessage, templateMessageLine } from "./patch-template";
+import { squashTemplate, templateMessage, templateMessageLine, templatePatchName } from "./patch-template";
 import { RepositoryInfo } from "./repo";
 import { numstatTotals, RepoDisplayLoads, RepoReader, SeriesEntry } from "./repo-reader";
 import { RepositoryFollower } from "./repository-follower";
@@ -23,10 +24,12 @@ import {
     isStGitWebviewMessage,
     nextMarkablePatchId,
     STGIT_CHANGE_KINDS,
+    STGIT_INDEX_POSITIONS,
     StGitChangeKind,
     StGitChangeTotals,
     StGitConflictStages,
     StGitFileMotion,
+    StGitIndexPosition,
     StGitLineCounts,
     StGitNavigation,
     StGitViewState,
@@ -34,7 +37,7 @@ import {
     stgitWebviewHtml,
 } from "./stgit-webview";
 import { isOlderThanMinimum, minimumStGitVersion } from "./stgit-version";
-import { run, runAndReportErrors, runCommand } from "./util";
+import { run, runAndReportErrors, runCommand, runShellCommand, shellQuote } from "./util";
 
 const RENAMEOPTS: readonly string[] = ["--find-renames"];
 
@@ -255,7 +258,8 @@ export function hasMoreLines(commitMessage: string): boolean {
 
 export class StGitPatch extends Patch {
     static fromSeries(entry: SeriesEntry, commitMessage: string, reader: RepoReader): Patch {
-        const kind = entry.status === "-" ? "-" : "+";
+        // StGit applies no hidden patch, so it is listed with the unapplied ones
+        const kind = entry.status === "+" || entry.status === ">" ? "+" : "-";
         const patch = new this(reader, entry.description, entry.name, kind, entry.empty, hasMoreLines(commitMessage), entry.status);
         patch.sha = entry.sha;
         return patch;
@@ -266,20 +270,23 @@ export class WorkTree extends Patch {
     constructor(
         reader: RepoReader,
         readonly unknownFilesVisible: boolean,
+        readonly ignoredFilesVisible = false,
     ) {
         super(reader, "", "", "W", false);
         this.expanded = "kept";
     }
     private async fetchUnknownFiles(): Promise<string> {
-        if (!this.unknownFilesVisible) {
-            return "";
-        }
-        const unknownFiles = await this.reader.run("git", ["ls-files", "--exclude-standard", "-o", "-z"]);
-        return unknownFiles
-            .split("\0")
-            .filter((name) => name)
-            .map((name) => ":000000 000000" + " 0000000000000000000000000000000000000000" + " 0000000000000000000000000000000000000000" + ` O\0${name}\0`)
-            .join("");
+        const [unknownFiles, ignoredFiles] = await Promise.all([
+            this.unknownFilesVisible ? this.reader.run("git", ["ls-files", "--exclude-standard", "-o", "-z"]) : "",
+            // A folder that is ignored as a whole is one entry, with a `/` at the end: it can have very many files
+            this.ignoredFilesVisible ? this.reader.run("git", ["ls-files", "--exclude-standard", "-o", "-i", "--directory", "-z"]) : "",
+        ]);
+        const entries = (files: string, kind: "O" | "I") =>
+            files
+                .split("\0")
+                .filter((name) => name)
+                .map((name) => ":000000 000000" + " 0000000000000000000000000000000000000000" + " 0000000000000000000000000000000000000000" + ` ${kind}\0${name}\0`);
+        return [...entries(unknownFiles, "O"), ...entries(ignoredFiles, "I")].join("");
     }
     protected async doFetchDetails(): Promise<void> {
         const [tracked, untracked] = await Promise.all([this.reader.readDiff(["diff", "--raw", "--numstat", "--no-renames", "-z"]), this.fetchUnknownFiles()]);
@@ -375,6 +382,11 @@ export class History extends Patch {
     }
 }
 
+// Reverted changes were never in a commit, so neither StGit nor Git can bring them back
+async function confirmRevert(question: string): Promise<boolean> {
+    return (await window.showWarningMessage(question, { modal: true, detail: "This can't be undone." }, "Revert")) === "Revert";
+}
+
 class StGitDoc {
     private readonly mutations = new MutationGate(
         () => {
@@ -398,6 +410,9 @@ class StGitDoc {
     private loading = false;
     private disposed = false;
     private unknownFilesVisible = false;
+    private patchNamesVisible = false;
+    private ignoredFilesVisible = false;
+    private indexPosition: StGitIndexPosition = "middle";
     private monitor: StGitStateMonitor;
     private displayLoads: RepoDisplayLoads;
 
@@ -433,11 +448,14 @@ class StGitDoc {
     // start of history
     private baseSha: string | null = null;
 
-    private editing: { kind: "create" | "edit"; initialBody: string; patch: Patch | null; editor: MessageEditor } | null = null;
+    // The patch to edit, or the names of the patches to squash
+    private editing: { kind: "create" | "edit" | "squash"; initialBody: string; patch: Patch | null; squashed: string[]; editor: MessageEditor } | null = null;
     private reviewing = false;
     private changesLoadFailed?: true;
     private reviewDetails: { sha: string; reader: RepoReader; text: string; totals?: StGitChangeTotals; totalsUnavailable?: true } | undefined;
     private reviewPreview: { uri: string; reader: RepoReader } | undefined;
+    // The diff that Review mode last showed beside the pane, which leaving Review mode closes
+    private reviewShown: vscode.Uri | undefined;
 
     private get mainViewColumn(): vscode.ViewColumn {
         return paneViewColumn(this.panel) ?? vscode.ViewColumn.One;
@@ -465,7 +483,7 @@ class StGitDoc {
             },
         );
         this.index = new Index(this.reader);
-        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible);
+        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible, this.ignoredFilesVisible);
         this.configListener = getStGitConfig().onDidChangeConfiguration(() => this.updateConfiguration({ reload: true }));
         this.updateConfiguration({ reload: false });
         this.setupSubmoduleContext(repo);
@@ -508,8 +526,17 @@ class StGitDoc {
         return this.mutations.command(name, action);
     }
 
+    // In the order the window shows them
     private get patches() {
-        return [...this.history, ...this.applied, this.index, this.workTree, ...this.popped];
+        const changes = [this.index, this.workTree];
+        switch (this.indexPosition) {
+            case "top":
+                return [...this.history, ...changes, ...this.applied, ...this.popped];
+            case "bottom":
+                return [...this.history, ...this.applied, ...this.popped, ...changes];
+            default:
+                return [...this.history, ...this.applied, ...changes, ...this.popped];
+        }
     }
 
     selectRow({ patchId, path, emptyList }: StGitViewState["selected"], selectionVersion: number) {
@@ -535,6 +562,13 @@ class StGitDoc {
                 this.notifyDirty();
             }
         }
+    }
+
+    // Moves the cursor as the web view does when a row is clicked, for the integration tests
+    moveCursor(selection: StGitViewState["selected"]) {
+        this.selectRow(selection, ++this.selectionVersion);
+        this.navigate(selection, this.selectionVersion);
+        this.notifyDirty();
     }
 
     get viewState(): StGitViewState {
@@ -571,6 +605,8 @@ class StGitDoc {
                 title: patch.title,
                 longMessage: patch.longMessage,
                 untracked: patch instanceof WorkTree ? patch.unknownFilesVisible : undefined,
+                ignored: patch instanceof WorkTree ? patch.ignoredFilesVisible : undefined,
+                ...(patch.kind === "+" || patch.kind === "-" ? { name: patch.label } : {}),
                 expanded: patch.isExpanded,
                 marked: patch.marked,
                 empty: patch.empty,
@@ -587,11 +623,15 @@ class StGitDoc {
                 })),
             })),
             fileCounts: Object.fromEntries(this.patches.map((patch) => [patch.rowId, patch.deltas.length])),
+            view: { unknownFiles: this.unknownFilesVisible, patchNames: this.patchNamesVisible, ignoredFiles: this.ignoredFilesVisible, indexPosition: this.indexPosition },
         };
     }
     private updateConfiguration(opt: { reload: boolean }) {
         const config = getStGitConfig();
         this.unknownFilesVisible = config.showUnknownFiles;
+        this.patchNamesVisible = config.showPatchNames;
+        this.ignoredFilesVisible = config.showIgnoredFiles;
+        this.indexPosition = config.indexPosition;
         if (opt.reload) {
             this.reload();
         }
@@ -625,7 +665,7 @@ class StGitDoc {
         this.applied = [];
         this.popped = [];
         this.index = new Index(this.reader);
-        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible);
+        this.workTree = new WorkTree(this.reader, this.unknownFilesVisible, this.ignoredFilesVisible);
         this.changesLoadFailed = undefined;
         this.selectedRow = { patchId: this.index.rowId };
         this.baseSha = null;
@@ -736,7 +776,7 @@ class StGitDoc {
         void this.displayLoads.loadChanges(
             async (reader) => {
                 const index = new Index(reader);
-                const workTree = new WorkTree(reader, this.unknownFilesVisible);
+                const workTree = new WorkTree(reader, this.unknownFilesVisible, this.ignoredFilesVisible);
                 await Promise.all([index.fetchDetails(), workTree.fetchDetails()]);
                 return { index, workTree };
             },
@@ -856,14 +896,14 @@ class StGitDoc {
         }
         this.reload();
     }
-    private async openCommentEditor(body: string, kind: "create" | "edit", editPatch: Patch | null = null) {
+    private async openCommentEditor(body: string, kind: "create" | "edit" | "squash", editPatch: Patch | null = null, squashed: string[] = []) {
         if (this.editing && !(await this.confirmDiscardComment())) {
             return;
         }
         await this.editing?.editor.close();
         const onClose = (saved: string) => void this.runMutation(() => this.messageEditorClosed(editor, saved));
         const editor = new MessageEditor(body, this.panel, onClose, templateMessageLine(body));
-        this.editing = { kind, initialBody: body, patch: editPatch, editor };
+        this.editing = { kind, initialBody: body, patch: editPatch, squashed, editor };
         this.reviewing = false;
         void this.updateReview();
         void commands.executeCommand("setContext", "stgitEditing", true);
@@ -922,29 +962,34 @@ class StGitDoc {
         }
         const msg = body ?? editing.editor.text;
         await this.closeCommentEditor();
-        if (editing.kind === "create" && !templateMessage(msg)) {
+        if (editing.kind !== "edit" && !templateMessage(msg)) {
             // As in the editor of `stg new`. Given the message with --file, StGit would make a patch without one.
-            showStatusMessage("Empty commit message: no patch created");
+            showStatusMessage(editing.kind === "create" ? "Empty commit message: no patch created" : "Empty commit message: nothing squashed");
             return;
         }
         const result =
             editing.kind === "create"
                 ? await runCommand("stg", stg.newFromTemplate(), { stdin: msg })
-                : await runCommand("stg", stg.editFromTemplate(editing.patch?.label ?? ""), { stdin: msg });
+                : editing.kind === "squash"
+                  ? await runCommand("stg", stg.squashFromTemplate(editing.squashed, { name: templatePatchName(msg) }), { stdin: msg })
+                  : await runCommand("stg", stg.editFromTemplate(editing.patch?.label ?? ""), { stdin: msg });
         if (result.ecode !== 0) {
             log(result.stderr);
-            const action = editing.kind === "create" ? "create the patch" : `update ${editing.patch?.label}`;
+            const action = editing.kind === "create" ? "create the patch" : editing.kind === "squash" ? "squash the patches" : `update ${editing.patch?.label}`;
             const error = result.stderr.split("\n")[0] || `exit code ${result.ecode}`;
             // Not awaited: the notification may stay open long after this mutation should have finished
             void window.showErrorMessage(`StGit could not ${action}: ${error}`, "Edit Message Again").then((choice) => {
                 if (choice) {
-                    void this.runCommand("createPatch", () => this.openCommentEditor(msg, editing.kind, editing.patch));
+                    void this.runCommand("createPatch", () => this.openCommentEditor(msg, editing.kind, editing.patch, editing.squashed));
                 }
             });
             this.reload();
         } else if (editing.kind === "create") {
             // Takes the staged changes, or else all changes in the work tree, into the new patch
             await this.refresh();
+        } else if (editing.kind === "squash") {
+            this.patches.filter((p) => editing.squashed.includes(p.label)).forEach((p) => p.setMarked(false));
+            this.reload();
         } else {
             this.reload();
         }
@@ -994,27 +1039,26 @@ class StGitDoc {
         }
         await this.closeCommentEditor();
     }
+    // Squashes the marked patches into one. Its message starts as the messages of the patches that stay checked in a
+    // list, in the message editor, where the name and author of the squashed patch can be changed too.
     async squashPatches() {
         const patches = this.patches.filter((p) => p.marked);
         if (patches.length <= 1) {
             return;
         }
         const labels = patches.map((p) => p.label);
-        const descriptions = patches.map((p, i) => `${i + 1} - ${p.title}${p.longMessage ? " […]" : ""}`);
-        const desc = await window.showQuickPick(descriptions, {
-            placeHolder: "Select commit comment:",
-        });
-        if (!desc) {
+        const items = await Promise.all(
+            patches.map(async (p) => ({ label: `${p.title}${p.longMessage ? " […]" : ""}`, description: p.label, picked: true, message: (await p.getCommitMessage()) ?? p.title })),
+        );
+        const chosen = await window.showQuickPick(items, { canPickMany: true, placeHolder: "The messages for the squashed patch: uncheck those to leave out" });
+        if (!chosen) {
             return;
         }
-        const patch = patches[descriptions.findIndex((x) => x === desc)];
-        const msg = (await patch.getCommitMessage()) ?? desc;
-
-        const result = await runCommand("stg", stg.squash(msg, labels));
-        if (!result.ecode) {
-            patches.forEach((p) => p.setMarked(false));
+        const template = await runAndReportErrors("stg", stg.squashTemplate(labels), { trim: false });
+        if (template.ecode === 0) {
+            const messages = items.filter((item) => chosen.includes(item)).map((item) => item.message);
+            await this.openCommentEditor(squashTemplate(template.stdout, messages), "squash", null, labels);
         }
-        this.reload();
     }
     async deletePatches() {
         const patch = this.curPatch;
@@ -1062,6 +1106,25 @@ class StGitDoc {
             }
             await vscode.commands.executeCommand("vscode.diff", srcUri, dstUri, `Diff ${delta.path}`, opts);
         }
+    }
+    // A read-only copy of the file at the cursor as the patch, history commit or index has it. The work tree's is the
+    // file itself.
+    async openFileInPatch() {
+        const patch = this.curPatch;
+        const delta = this.curChange;
+        if (!patch || !delta || delta.isSubmodule) {
+            return;
+        }
+        if (patch.kind === "W") {
+            await this.toggleExpand();
+            return;
+        }
+        if (delta.deleted) {
+            info(`${delta.path} is deleted there`);
+            return;
+        }
+        const uri = vscode.Uri.from({ scheme: "stgit-blob", path: `/${delta.newPath}`, fragment: delta.destSha });
+        await window.showTextDocument(await workspace.openTextDocument(uri), { viewColumn: await this.diffViewColumn(), preview: true });
     }
     private async selectMergeDiffMode(delta: Delta): Promise<string | null> {
         if (!delta.conflict) {
@@ -1122,6 +1185,39 @@ class StGitDoc {
     showDiff() {
         return this.showDiffWithOpts({ preserveFocus: true });
     }
+    // One diff of the changes of a range of patches and commits: from the marked patch, or the one at the cursor, to one
+    // picked from a list, which starts with the one at the cursor
+    async showDiffRange() {
+        const line = [...this.history, ...this.applied];
+        const marked = this.patches.filter((p) => p.marked);
+        if (marked.length > 1) {
+            info("Mark only the patch to start the range from, or none to start from the one at the cursor.");
+            return;
+        }
+        const start = marked[0] ?? this.curPatch;
+        if (!start || !line.includes(start)) {
+            info("A range can only have applied patches and history commits in it.");
+            return;
+        }
+        const cursor = this.curPatch && this.curPatch !== start && line.includes(this.curPatch) ? this.curPatch : undefined;
+        const others = line.filter((p) => p !== start && p !== cursor);
+        const items = [...(cursor ? [cursor] : []), ...others].map((p) => ({
+            label: p.title,
+            description: [p.kind === "H" ? "" : p.label, p === cursor ? "at the cursor" : ""].filter((part) => part).join(", "),
+            patch: p,
+        }));
+        if (!items.length) {
+            info("There is no other patch or commit for the range to end at.");
+            return;
+        }
+        const picked = await window.showQuickPick(items, { placeHolder: `The other end of the range from ${start.title}`, matchOnDescription: true });
+        if (!picked) {
+            return;
+        }
+        const [first, last] = [start, picked.patch].sort((a, b) => line.indexOf(a) - line.indexOf(b)).map((p) => p.commitSha!);
+        const uri = vscode.Uri.parse(`stgit-diff:///diff-${first.slice(0, 5)}..${last.slice(0, 5)}#from=${first},to=${last}`);
+        await openAndShowDiffDocument(uri, { viewColumn: await this.diffViewColumn(), preserveFocus: true });
+    }
     openDiff() {
         return this.showDiffWithOpts({ preserveFocus: false });
     }
@@ -1131,9 +1227,15 @@ class StGitDoc {
             return;
         }
         this.reviewing = !this.reviewing;
+        const shown = this.reviewShown;
         const updating = this.updateReview();
         this.notifyDirty();
         await updating;
+        if (!this.reviewing && shown) {
+            const tabs = window.tabGroups.all.flatMap((group) => group.tabs);
+            const diffs = tabs.filter((tab) => tab.input instanceof vscode.TabInputText && tab.input.uri.toString() === shown.toString());
+            await window.tabGroups.close(diffs, true);
+        }
     }
     private reviewText(): string {
         const patch = this.curPatch;
@@ -1206,6 +1308,9 @@ class StGitDoc {
     async updateReview(refreshChanges = false) {
         const patch = this.reviewing ? this.curPatch : null;
         const sha = patch?.commitSha ?? null;
+        if (!this.reviewing) {
+            this.reviewShown = undefined;
+        }
         void this.loadReviewDetails(patch);
         if (!patch || !this.panel.active) {
             this.reviewPreview = undefined;
@@ -1239,6 +1344,7 @@ class StGitDoc {
             const viewColumn = await this.diffViewColumn();
             if (isCurrent()) {
                 await window.showTextDocument(document, { viewColumn, preview: true, preserveFocus: true });
+                this.reviewShown = uri;
             }
         } catch (error) {
             if (!this.disposed && this.reviewPreview === preview) {
@@ -1254,7 +1360,7 @@ class StGitDoc {
         await run("stg", stg.newPatch("New patch"));
         this.reload();
     }
-    async createBranch() {
+    private async createBranch() {
         const branch = await window.showInputBox({
             prompt: `Enter branch name`,
         });
@@ -1265,13 +1371,8 @@ class StGitDoc {
         this.newUpstream = false;
         this.reload();
     }
+    // Uncommitted changes come along to the other branch. Git refuses to switch if they would be overwritten.
     async switchBranch() {
-        const indexDeltas = this.index.deltas.filter((d) => !d.isSubmodule);
-        const workTreeDeltas = this.workTree.deltas.filter((d) => !d.isSubmodule);
-        if (indexDeltas.length || workTreeDeltas.length) {
-            info("Work tree and index must be clean to switch branch");
-            return;
-        }
         const create = "$(plus) Create new branch";
         const branches = await run("git", ["branch"]).then<string[]>((s) => {
             return s.split("\n").map((s) => s.replace(/^[*+]/, "").trim());
@@ -1284,7 +1385,18 @@ class StGitDoc {
         } else if (branch.includes("Create new branch")) {
             await this.createBranch();
         } else if (branch) {
-            await runAndReportErrors("git", ["switch", branch]);
+            // In English, to tell a refusal over uncommitted changes from other errors
+            const result = await runCommand("git", ["switch", branch], { env: { LC_ALL: "C" } });
+            if (result.ecode !== 0 && result.stderr.includes("would be overwritten by checkout")) {
+                const question = `Your uncommitted changes clash with ${branch}. Switch and merge them into it?`;
+                const detail = "Where they conflict, the files are left with conflicts to resolve.";
+                if ((await window.showWarningMessage(question, { modal: true, detail }, "Switch and Merge")) === "Switch and Merge") {
+                    await runAndReportErrors("git", ["switch", "--merge", branch]);
+                }
+            } else if (result.ecode !== 0) {
+                info(errorLine(result.stderr));
+                log(result.stderr);
+            }
             this.newUpstream = false;
             this.reload();
         }
@@ -1484,6 +1596,11 @@ class StGitDoc {
             if (!uri) {
                 return;
             }
+            if (delta.newPath.endsWith("/")) {
+                // A folder of ignored files, which can't be opened as a document
+                await commands.executeCommand("revealInExplorer", uri);
+                return;
+            }
             const doc = await workspace.openTextDocument(uri);
             if (doc) {
                 await window.showTextDocument(doc, {
@@ -1544,7 +1661,8 @@ class StGitDoc {
                 if (change.deleted) {
                     await run("git", ["rm", "--", change.path]);
                 } else {
-                    await run("git", ["add", "--", change.path, ...(change.destPath ? [change.destPath] : [])]);
+                    // An ignored file is only added when forced
+                    await run("git", ["add", ...(change.kind === "I" ? ["--force"] : []), "--", change.path, ...(change.destPath ? [change.destPath] : [])]);
                 }
                 this.navigate({ patchId: patch.rowId, path: patch.deltas[patch.deltas.indexOf(change) + 1]?.path }, selectionVersion);
             } else {
@@ -1573,22 +1691,64 @@ class StGitDoc {
         const patch = this.curPatch;
         const change = this.curChange;
         if (patch?.kind === "I") {
-            if (change) {
-                await run("git", ["restore", "-WS", "--", change.path]);
-            } else {
-                const files = patch.deltas.map((d) => d.path);
-                await run("git", ["restore", "-WS", "--", ...files]);
+            const files = change ? [change.path] : patch.deltas.map((d) => d.path);
+            if (!files.length) {
+                return;
             }
+            // Restoring the work tree as well would throw away the edits that were never staged
+            const edited = (await run("git", ["diff", "--name-only", "-z", "--", ...files])).split("\0").filter((file) => file);
+            if (edited.length) {
+                const which = edited.length === 1 ? edited[0] : `${edited.length} of the files`;
+                info(`Nothing was reverted: ${which} also ${edited.length === 1 ? "has" : "have"} unstaged changes. Revert or stage those first.`);
+                return;
+            }
+            const question = !change
+                ? `Revert all staged changes, to ${files.length === 1 ? "1 file" : `${files.length} files`}?`
+                : change.kind === "A"
+                  ? `Revert the staged changes to ${change.path}? It is a new file, so it will be deleted.`
+                  : `Revert the staged changes to ${change.path}?`;
+            if (!(await confirmRevert(question))) {
+                return;
+            }
+            await run("git", ["restore", "-WS", "--", ...files]);
         } else if (patch?.kind === "W") {
-            if (change) {
+            if (change?.kind === "O" || change?.kind === "I") {
+                // Git has no copy of an untracked file, but the trash does
+                const uri = this.repo.getPathUri(change.path);
+                const answer = await window.showWarningMessage(`Move ${change.path} to the trash?`, { modal: true, detail: "Git doesn't track it." }, "Move to Trash");
+                if (answer !== "Move to Trash") {
+                    return;
+                }
+                try {
+                    await workspace.fs.delete(uri, { recursive: true, useTrash: true });
+                } catch {
+                    // Not every system has a trash, such as WSL without a desktop
+                    const question = `${change.path} could not be moved to the trash. Delete it for good?`;
+                    if ((await window.showWarningMessage(question, { modal: true, detail: "This can't be undone." }, "Delete")) === "Delete") {
+                        await workspace.fs.delete(uri, { recursive: true, useTrash: false }).then(undefined, (error) => {
+                            void window.showErrorMessage(`StGit could not delete ${change.path}: ${error}`);
+                        });
+                    }
+                }
+            } else if (change) {
                 if (change.conflict) {
+                    if (!(await confirmRevert(`Merge ${change.path} again? Your changes to its conflicts will be lost.`))) {
+                        return;
+                    }
                     // Redo index merge
                     await run("git", ["checkout", "-m", change.path]);
                 } else {
+                    if (!(await confirmRevert(`Revert the changes to ${change.path}?`))) {
+                        return;
+                    }
                     await run("git", ["restore", "--", change.path]);
                 }
             } else {
-                const files = patch.deltas.map((d) => d.path);
+                // Untracked and ignored files are left alone, as `git restore` would refuse them all
+                const files = patch.deltas.filter((d) => d.kind !== "O" && d.kind !== "I").map((d) => d.path);
+                if (!files.length || !(await confirmRevert(`Revert all changes in the work tree, to ${files.length === 1 ? "1 file" : `${files.length} files`}?`))) {
+                    return;
+                }
                 await run("git", ["restore", "--", ...files]);
             }
         }
@@ -1616,6 +1776,75 @@ class StGitDoc {
     }
     async pushNextPatch() {
         await runAndReportErrors("stg", stg.push());
+        this.reload();
+    }
+    // Pushes or pops as many patches as picked from a list, in which typing a number picks that many
+    async pushOrPopCount(push: boolean) {
+        // The patches that would be pushed or popped, in that order
+        const patches = push ? this.popped.filter((p) => p.seriesStatus !== "!") : this.applied.slice().reverse();
+        if (!patches.length) {
+            info(push ? "There are no patches to push." : "There are no patches to pop.");
+            return;
+        }
+        const count = (n: number) => (n === 1 ? "1 patch" : `${n} patches`);
+        // What is on top afterwards
+        const result = (n: number) => (push ? `up to ${patches[n - 1].label}` : n < patches.length ? `leaving ${patches[n].label} on top` : "leaving none applied");
+        const items = patches.map((_, i) => ({ label: count(i + 1), description: result(i + 1), n: i + 1 }));
+        if (patches.length > 1) {
+            items.unshift({ label: `All ${count(patches.length)}`, description: result(patches.length), n: patches.length });
+        }
+        const picked = await window.showQuickPick(items, { placeHolder: push ? "How many patches to push?" : "How many patches to pop?" });
+        if (!picked) {
+            return;
+        }
+        const all = picked.n === patches.length;
+        if (push && all) {
+            await runAndReportErrors("stg", stg.pushAll());
+        } else if (push) {
+            await runAndReportErrors("stg", stg.pushCount(picked.n));
+        } else if (all) {
+            await runAndReportErrors("stg", stg.popAll());
+        } else {
+            await runAndReportErrors("stg", stg.popCount(picked.n));
+        }
+        this.reload();
+    }
+    // Runs a command line that the user writes, which starts as StGit, or for Git, as git, with the names, or for Git
+    // the commit IDs, of the marked patches or the one at the cursor
+    async runCommandLine(git: boolean, output: vscode.OutputChannel) {
+        const marked = this.patches.filter((p) => p.marked);
+        const patches = marked.length ? marked : this.curPatch && ["+", "-", "H"].includes(this.curPatch.kind) ? [this.curPatch] : [];
+        const words = patches.map((p) => shellQuote(git || p.kind === "H" ? p.commitSha! : p.label));
+        const program = git ? "git" : "stg";
+        // As stgit.el does, so that a name that starts with `-` isn't read as an option
+        const value = [program, ...(words.some((word) => word.startsWith("-")) ? ["--"] : []), ...words].join(" ") + (words.length ? "" : " ");
+        const commandLine = await window.showInputBox({
+            prompt: git ? "A Git command to run in the repository" : "A StGit command to run in the repository",
+            value,
+            valueSelection: [program.length + 1, program.length + 1],
+        });
+        if (!commandLine?.trim()) {
+            return;
+        }
+        // A leading `stg` or `git` runs the executable that the settings name
+        const config = getStGitConfig();
+        const resolved = commandLine.replace(/^\s*(stg|git)(?=\s|$)/, (_, name) => shellQuote(name === "git" ? config.gitExecutable : config.stgitExecutable));
+        output.appendLine(`$ ${commandLine}`);
+        let printed = false;
+        const result = await runShellCommand(resolved, this.repo.topLevelDir, (text) => {
+            printed = true;
+            output.append(text);
+        });
+        if (result.ecode !== 0) {
+            output.appendLine(`[exit code ${result.ecode}]`);
+            void window.showErrorMessage(errorLine(result.stderr) || `${commandLine} failed with exit code ${result.ecode}`, "Show Output").then((choice) => {
+                if (choice) {
+                    output.show(true);
+                }
+            });
+        } else if (printed) {
+            output.show(true);
+        }
         this.reload();
     }
     async setHistorySize() {
@@ -1647,6 +1876,22 @@ class StGitDoc {
     async uncommitPatch() {
         await runAndReportErrors("stg", stg.uncommit(1));
         this.reload();
+    }
+    toggleShowingPatchNames() {
+        this.patchNamesVisible = !this.patchNamesVisible;
+        this.notifyDirty();
+    }
+    setIndexPosition(position: StGitIndexPosition) {
+        this.indexPosition = position;
+        this.notifyDirty();
+    }
+    // Moves the Index and Work Tree to their next position, from the top down
+    cycleIndexPosition() {
+        this.setIndexPosition(STGIT_INDEX_POSITIONS[(STGIT_INDEX_POSITIONS.indexOf(this.indexPosition) + 1) % STGIT_INDEX_POSITIONS.length]);
+    }
+    toggleShowingIgnoredFiles() {
+        this.ignoredFilesVisible = !this.ignoredFilesVisible;
+        this.reloadIndexAndWorkTree();
     }
     toggleShowingUnknownFiles() {
         this.unknownFilesVisible = !this.unknownFilesVisible;
@@ -1687,6 +1932,8 @@ class StGitMode {
     static instance: StGitMode | null;
 
     stgit: StGitDoc | null = null;
+    // What the commands that the user runs with `!` print
+    private readonly commandOutput = window.createOutputChannel("StGit Command");
     // Whether the next "ready" from the webview should pull keyboard focus into it
     private focusWhenReady = true;
     // The Vite dev server that serves the webview in the Extension Development Host, if any
@@ -1718,7 +1965,6 @@ class StGitMode {
             cmd("repair", () => this.stgit?.repair()),
             cmd("initializeBranch", () => this.stgit?.initializeBranch()),
             cmd("refreshSpecific", () => this.stgit?.refreshSpecific()),
-            cmd("createBranch", () => this.stgit?.createBranch()),
             cmd("switchBranch", () => this.stgit?.switchBranch()),
             cmd("rebase", () => this.stgit?.rebase()),
             cmd("gitFetch", () => this.stgit?.gitFetch()),
@@ -1734,11 +1980,16 @@ class StGitMode {
             cmd("toggleExpand", () => this.stgit?.toggleExpand()),
             cmd("toggleChanges", () => this.stgit?.toggleChanges()),
             cmd("toggleShowingUnknown", () => this.stgit?.toggleShowingUnknownFiles()),
+            cmd("toggleShowingPatchNames", () => this.stgit?.toggleShowingPatchNames()),
+            cmd("toggleShowingIgnored", () => this.stgit?.toggleShowingIgnoredFiles()),
+            cmd("cycleIndexPosition", () => this.stgit?.cycleIndexPosition()),
             cmd("createPatch", () => this.stgit?.createPatch()),
             cmd("newPatch", () => this.stgit?.newPatch()),
             cmd("pushOrPopPatches", () => this.stgit?.pushOrPopPatches()),
             cmd("pushNextPatch", () => this.stgit?.pushNextPatch()),
             cmd("popCurrentPatch", () => this.stgit?.popCurrentPatch()),
+            cmd("pushPatchCount", () => this.stgit?.pushOrPopCount(true)),
+            cmd("popPatchCount", () => this.stgit?.pushOrPopCount(false)),
             cmd("movePatchesTo", () => this.stgit?.movePatchesTo()),
             cmd("submitComment", () => this.stgit?.submitComment()),
             cmd("cancel", () => this.stgit?.cancel()),
@@ -1750,7 +2001,9 @@ class StGitMode {
             cmd("highlightFile", () => this.stgit?.highlightFile()),
             cmd("cancelHighlighting", () => this.stgit?.cancelHighlighting()),
             cmd("openDiffEditor", () => this.stgit?.openDiffEditor()),
+            cmd("openFileInPatch", () => this.stgit?.openFileInPatch()),
             cmd("showDiff", () => this.stgit?.showDiff()),
+            cmd("showDiffRange", () => this.stgit?.showDiffRange()),
             cmd("openDiff", () => this.stgit?.openDiff()),
             cmd("toggleReviewMode", () => this.stgit?.toggleReviewMode()),
             cmd("setHistorySize", () => this.stgit?.setHistorySize()),
@@ -1762,6 +2015,8 @@ class StGitMode {
             cmd("hardUndo", () => this.stgit?.hardUndo()),
             cmd("redo", () => this.stgit?.redo()),
             cmd("help", () => this.stgit?.help()),
+            cmd("runStGitCommand", () => this.stgit?.runCommandLine(false, this.commandOutput)),
+            cmd("runGitCommand", () => this.stgit?.runCommandLine(true, this.commandOutput)),
             cmd("navigateToParent", () => this.stgit?.navigateToParent()),
             workspace.onDidSaveTextDocument(() => {
                 this.stgit?.reloadIndexAndWorkTree();
@@ -1777,6 +2032,7 @@ class StGitMode {
         this.repositoryFollower.cancel();
         this.stgit?.dispose();
         this.stgit = null;
+        this.commandOutput.dispose();
         StGitMode.instance = null;
     }
     private async openStgit() {
@@ -1927,6 +2183,8 @@ class StGitMode {
             await doc.showCommitMessage();
         } else if (message.type === "cancel") {
             await doc.runCommand("cancel", () => doc.cancel());
+        } else if (message.type === "setIndexPosition") {
+            doc.setIndexPosition(message.position);
         } else if (message.type === "command") {
             await commands.executeCommand(message.command);
         }
@@ -1936,6 +2194,12 @@ class StGitMode {
 export function registerStGitMode(context: vscode.ExtensionContext) {
     StGitMode.instance = new StGitMode(context);
 }
+
+// What the integration tests see of the StGit window: what it shows, and its cursor, which they move
+export const stgitWindow = {
+    viewState: (): StGitViewState | null => StGitMode.instance?.stgit?.viewState ?? null,
+    moveCursor: (selection: StGitViewState["selected"]) => StGitMode.instance?.stgit?.moveCursor(selection),
+};
 
 export function reloadIndexAndWorkTree() {
     StGitMode.instance?.stgit?.reloadIndexAndWorkTree();

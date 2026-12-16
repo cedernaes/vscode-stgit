@@ -1,7 +1,17 @@
-import { ArrowUpRight, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Plus, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowUpRight, Check, CheckCircle2, ChevronDown, ChevronRight, Circle, Ellipsis, Eye, Plus, RefreshCw, RotateCcw } from "lucide-react";
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { parseStGitWebviewState, reconcileStGitSelection, reconcileStGitViewState } from "@/stgit-webview";
-import type { StGitChangeTotals, StGitFileMotion, StGitNavigation, StGitViewRow, StGitViewState, StGitWebviewCommand, StGitWebviewState } from "@/stgit-webview";
+import type {
+    StGitChangeTotals,
+    StGitFileMotion,
+    StGitIndexPosition,
+    StGitNavigation,
+    StGitViewOptions,
+    StGitViewRow,
+    StGitViewState,
+    StGitWebviewCommand,
+    StGitWebviewState,
+} from "@/stgit-webview";
 import { fileName, fileStatus, hasNoMessage, isSubmodule, rowDescription } from "./describe";
 import { api } from "./vscode-api";
 
@@ -14,6 +24,7 @@ type HostMessage = { type: "render"; state: StGitViewState } | StGitNavigation |
 const savedState = parseStGitWebviewState(api.getState());
 const command = (command: StGitWebviewCommand) => api.postMessage({ type: "command", command });
 const noFileCounts: StGitViewState["fileCounts"] = {};
+const defaultView: StGitViewOptions = { unknownFiles: false, patchNames: false, ignoredFiles: false, indexPosition: "middle" };
 // The counts reach their cells through a context, so that new counts redraw those cells and nothing else
 const FileCounts = createContext(noFileCounts);
 
@@ -56,6 +67,11 @@ export function App() {
     const selectionVersion = useRef(0);
     const focusOrigin = useRef<{ element: Element | null; reveal?: boolean } | null>(null);
     const pendingFileMotion = useRef<number | undefined>(undefined);
+    const reviewDetails = useRef<HTMLElement>(null);
+    // Whether the last key was Ctrl+C, which starts chords of VS Code's keybindings
+    const afterCtrlC = useRef(false);
+    // The height that the Review mode details were dragged to; undefined fits them to their text
+    const [reviewHeight, setReviewHeight] = useState(savedState.reviewHeight);
     // What the previous incarnation of this webview saved; null once it has been restored
     const restoring = useRef<StGitWebviewState | null>(savedState);
 
@@ -80,8 +96,9 @@ export function App() {
         api.setState({
             cursor: { selected: selectedRef.current, selectionVersion: selectionVersion.current },
             scrollY: window.scrollY,
+            ...(reviewHeight !== undefined && { reviewHeight }),
         });
-    }, []);
+    }, [reviewHeight]);
 
     useEffect(persist);
 
@@ -208,6 +225,24 @@ export function App() {
         focusOrigin.current = null;
     }, [state, selected]);
 
+    // The details are as tall as their text, so the scroll padding that keeps the selected row clear of them follows their height.
+    // Before the effect below, which reveals the selected row.
+    useLayoutEffect(() => {
+        const footer = reviewDetails.current;
+        if (!footer) {
+            return;
+        }
+        const root = document.documentElement.style;
+        const measure = () => root.setProperty("--stgit-review-height", `${footer.getBoundingClientRect().height}px`);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(footer);
+        return () => {
+            observer.disconnect();
+            root.removeProperty("--stgit-review-height");
+        };
+    }, [reviewing]);
+
     useLayoutEffect(() => {
         if (reviewing && document.activeElement?.matches("tr[data-row].selected")) {
             document.activeElement.scrollIntoView({ block: "nearest" });
@@ -216,6 +251,15 @@ export function App() {
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent) => {
+            if (["Control", "Shift", "Alt", "Meta"].includes(event.key)) {
+                return;
+            }
+            // The key after Ctrl+C ends a chord, such as Ctrl+C Enter, and is VS Code's to handle
+            const endsChord = afterCtrlC.current;
+            afterCtrlC.current = event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === "c";
+            if (endsChord) {
+                return;
+            }
             if (state?.editing && event.key === "Escape") {
                 event.preventDefault();
                 api.postMessage({ type: "cancel" });
@@ -230,6 +274,40 @@ export function App() {
                 event.preventDefault();
                 if (!event.target.dataset.emptyList) {
                     api.postMessage({ type: "command", command: "stgit.toggleExpand" });
+                }
+                return;
+            }
+            // `{` and `}` move to the start of the group of rows, as in Vim. Alt or Ctrl+Alt type them on some keyboards.
+            if (
+                (event.key === "{" || event.key === "}") &&
+                !event.defaultPrevented &&
+                !event.isComposing &&
+                !event.metaKey &&
+                (!event.ctrlKey || event.altKey) &&
+                event.target instanceof HTMLTableRowElement &&
+                event.target.dataset.row
+            ) {
+                event.preventDefault();
+                const headings = [...document.querySelectorAll<HTMLTableRowElement>("tr[data-row]")].filter((row) => !isFileLevelRow(row));
+                const current = headings.findIndex((row) => row.dataset.patchId === selectedRef.current.patchId);
+                if (current < 0) {
+                    return;
+                }
+                const groupStart = (index: number): number => (index > 0 && headings[index - 1].dataset.group === headings[index].dataset.group ? groupStart(index - 1) : index);
+                const start = groupStart(current);
+                // `{` goes from a file, or from below the start of the group, to the start of the group, else to that of the one above
+                const target =
+                    event.key === "}"
+                        ? headings.findIndex((row, index) => index > current && row.dataset.group !== headings[current].dataset.group)
+                        : start < current || isFileLevelRow(event.target)
+                          ? start
+                          : start > 0
+                            ? groupStart(start - 1)
+                            : -1;
+                const next = headings[target];
+                if (next) {
+                    choose({ patchId: next.dataset.patchId! }, next);
+                    next.scrollIntoView({ block: "nearest" });
                 }
                 return;
             }
@@ -330,13 +408,20 @@ export function App() {
                 loading={state?.loading ?? false}
                 notice={state?.notice ?? ""}
                 noticeCommand={state?.noticeCommand ?? ""}
+                view={state?.view ?? defaultView}
             />
             <FileCounts.Provider value={state?.fileCounts ?? noFileCounts}>
-                <PatchTable rows={state?.rows} selected={selected} choose={choose} />
+                <PatchTable rows={state?.rows} selected={selected} choose={choose} patchNames={state?.view?.patchNames ?? false} />
             </FileCounts.Provider>
             {state?.editing && <Composer kind={state.editing.kind} />}
             {state?.review && (
-                <section className="review-details" aria-labelledby="review-heading">
+                <section
+                    className="review-details"
+                    aria-labelledby="review-heading"
+                    ref={reviewDetails}
+                    style={reviewHeight === undefined ? undefined : { height: reviewHeight, maxHeight: `${maxReviewShare * 100}vh` }}
+                >
+                    <ReviewSash resize={setReviewHeight} />
                     <h2 id="review-heading">
                         Review mode <span>Ctrl+R to exit</span>
                     </h2>
@@ -356,7 +441,8 @@ const ViewHeader = memo(function ViewHeader({
     loading,
     notice,
     noticeCommand,
-}: Pick<StGitViewState, "branch" | "submodule" | "loading" | "notice" | "noticeCommand">) {
+    view,
+}: Pick<StGitViewState, "branch" | "submodule" | "loading" | "notice" | "noticeCommand"> & { view: StGitViewOptions }) {
     return (
         <>
             <header>
@@ -374,6 +460,7 @@ const ViewHeader = memo(function ViewHeader({
                     <button className="tool optional" title="New patch (Shift+N)" aria-label="New patch" onClick={() => command("stgit.newPatch")}>
                         <Plus size={17} />
                     </button>
+                    <ViewMenu view={view} />
                     <button className="tool" title="StGit commands (h)" aria-label="StGit commands" onClick={() => command("stgit.help")}>
                         <Ellipsis size={17} />
                     </button>
@@ -397,17 +484,107 @@ const ViewHeader = memo(function ViewHeader({
     );
 });
 
+// The options of what the window shows, each with the keys that toggle it
+const viewOptions: { option: Exclude<keyof StGitViewOptions, "indexPosition">; label: string; keys: string; command: StGitWebviewCommand }[] = [
+    { option: "unknownFiles", label: "Unknown files", keys: "t u", command: "stgit.toggleShowingUnknown" },
+    { option: "patchNames", label: "Patch names", keys: "t n", command: "stgit.toggleShowingPatchNames" },
+    { option: "ignoredFiles", label: "Ignored files", keys: "t i", command: "stgit.toggleShowingIgnored" },
+];
+
+// Where the Index and Work Tree can be
+const indexPositions: { position: StGitIndexPosition; label: string }[] = [
+    { position: "top", label: "Above the patches" },
+    { position: "middle", label: "Between applied and unapplied" },
+    { position: "bottom", label: "Below all patches" },
+];
+
+// A menu of the view options, which stays open while they are toggled, and closes when the focus leaves it
+const ViewMenu = memo(function ViewMenu({ view }: { view: StGitViewOptions }) {
+    const [menuOpen, setMenuOpen] = useState(false);
+    const container = useRef<HTMLDivElement>(null);
+    const items = () => [...(container.current?.querySelectorAll<HTMLElement>("[role^=menuitem]") ?? [])];
+    useEffect(() => {
+        if (menuOpen) {
+            items()[0]?.focus();
+        }
+    }, [menuOpen]);
+    const close = () => {
+        setMenuOpen(false);
+        container.current?.querySelector<HTMLElement>(".tool")?.focus();
+    };
+    return (
+        <div
+            className="view-menu"
+            ref={container}
+            onBlur={(event) => {
+                if (!container.current?.contains(event.relatedTarget as Node | null)) {
+                    setMenuOpen(false);
+                }
+            }}
+        >
+            <button className="tool" title="View options" aria-label="View options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
+                <Eye size={17} />
+            </button>
+            {menuOpen && (
+                <div
+                    className="menu"
+                    role="menu"
+                    aria-label="View options"
+                    onKeyDown={(event) => {
+                        const all = items();
+                        const current = all.indexOf(event.target as HTMLElement);
+                        if (event.key === "Escape") {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            close();
+                        } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                            event.preventDefault();
+                            all[(current + (event.key === "ArrowDown" ? 1 : all.length - 1)) % all.length]?.focus();
+                        }
+                    }}
+                >
+                    {viewOptions.map(({ option, label, keys, command: toggle }) => (
+                        <button key={option} role="menuitemcheckbox" aria-checked={view[option]} tabIndex={-1} onClick={() => command(toggle)}>
+                            <span className="check">{view[option] && <Check size={14} />}</span>
+                            <span className="label">{label}</span>
+                            <kbd>{keys}</kbd>
+                        </button>
+                    ))}
+                    <div className="group" role="presentation">
+                        <span>Index and Work Tree</span>
+                        <kbd>t w</kbd>
+                    </div>
+                    {indexPositions.map(({ position, label }) => (
+                        <button
+                            key={position}
+                            role="menuitemradio"
+                            aria-checked={view.indexPosition === position}
+                            tabIndex={-1}
+                            onClick={() => api.postMessage({ type: "setIndexPosition", position })}
+                        >
+                            <span className="check">{view.indexPosition === position && <Check size={14} />}</span>
+                            <span className="label">{label}</span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </div>
+    );
+});
+
 // The message is written in a text editor under the pane; this bar shows that one is open and finishes it
-const Composer = memo(function Composer({ kind }: { kind: "create" | "edit" }) {
+const Composer = memo(function Composer({ kind }: { kind: "create" | "edit" | "squash" }) {
+    const hint = { create: "Writing a commit message below", edit: "Editing the commit message below", squash: "Writing the squashed patch's message below" };
+    const action = { create: "Commit", edit: "Update", squash: "Squash" };
     return (
         <div className="composer">
             <button className="hint" title="Show the commit message editor" onClick={() => api.postMessage({ type: "showMessage" })}>
-                {kind === "edit" ? "Editing the commit message below" : "Writing a commit message below"}
+                {hint[kind]}
             </button>
             <div className="actions">
                 <button onClick={() => api.postMessage({ type: "cancel" })}>Cancel</button>
                 <button className="primary" title="Ctrl+Enter" onClick={() => api.postMessage({ type: "submit" })}>
-                    {kind === "edit" ? "Update" : "Commit"}
+                    {action[kind]}
                 </button>
             </div>
         </div>
@@ -427,12 +604,12 @@ const tableHeading = (
     </thead>
 );
 
-const PatchTable = memo(function PatchTable({ rows, selected, choose }: { rows?: StGitViewRow[]; selected: Selection; choose: Choose }) {
+const PatchTable = memo(function PatchTable({ rows, selected, choose, patchNames }: { rows?: StGitViewRow[]; selected: Selection; choose: Choose; patchNames: boolean }) {
     return (
         <table aria-label="StGit patches and files">
             {tableHeading}
             {rows?.map((patch) => (
-                <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} />
+                <PatchSection key={patch.id} patch={patch} selected={selected.patchId === patch.id ? selected : undefined} choose={choose} patchNames={patchNames} />
             ))}
         </table>
     );
@@ -446,10 +623,56 @@ function samePatchHeader(previous: StGitViewRow, next: StGitViewRow): boolean {
         previous.title === next.title &&
         previous.longMessage === next.longMessage &&
         previous.untracked === next.untracked &&
+        previous.ignored === next.ignored &&
+        previous.name === next.name &&
         previous.expanded === next.expanded &&
         previous.marked === next.marked &&
         previous.empty === next.empty &&
         previous.highlighted === next.highlighted
+    );
+}
+
+// The most of the window that the Review mode details can be dragged to take
+const maxReviewShare = 0.9;
+
+// The top edge of the Review mode details, dragged like the sashes between VS Code's editors. A double-click fits the
+// details to their text again.
+function ReviewSash({ resize }: { resize: (height: number | undefined) => void }) {
+    const drag = useRef<{ startY: number; startHeight: number } | null>(null);
+    const [dragging, setDragging] = useState(false);
+    const stop = () => {
+        drag.current = null;
+        setDragging(false);
+    };
+    return (
+        <div
+            className={dragging ? "review-sash dragging" : "review-sash"}
+            role="separator"
+            aria-orientation="horizontal"
+            // Keeps the keyboard focus on the selected row, and keeps the drag from selecting text
+            onMouseDown={(event) => event.preventDefault()}
+            onPointerDown={(event) => {
+                if (event.button !== 0) {
+                    return;
+                }
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                drag.current = { startY: event.clientY, startHeight: event.currentTarget.parentElement!.getBoundingClientRect().height };
+                setDragging(true);
+            }}
+            onPointerMove={(event) => {
+                const start = drag.current;
+                if (start) {
+                    // No shorter than the heading, which says how to leave Review mode
+                    const heading = event.currentTarget.nextElementSibling!.getBoundingClientRect().height;
+                    const height = start.startHeight + start.startY - event.clientY;
+                    resize(Math.round(Math.min(Math.max(height, heading), window.innerHeight * maxReviewShare)));
+                }
+            }}
+            onPointerUp={stop}
+            onLostPointerCapture={stop}
+            onDoubleClick={() => resize(undefined)}
+        />
     );
 }
 
@@ -478,11 +701,11 @@ function FileCount({ patchId }: { patchId: string }) {
     return <td>{useContext(FileCounts)[patchId] || ""}</td>;
 }
 
-const PatchSection = memo(function PatchSection({ patch, selected, choose }: { patch: StGitViewRow; selected?: Selection; choose: Choose }) {
+const PatchSection = memo(function PatchSection({ patch, selected, choose, patchNames }: { patch: StGitViewRow; selected?: Selection; choose: Choose; patchNames: boolean }) {
     const isSelected = !!selected && selected.path === undefined && !selected.emptyList;
     return (
         <tbody className={isSelected && patch.expanded ? "patch-selected" : undefined}>
-            <PatchRow patch={patch} isSelected={isSelected} choose={choose} />
+            <PatchRow patch={patch} isSelected={isSelected} choose={choose} patchNames={patchNames} />
             {patch.expanded &&
                 (patch.files.length ? (
                     patch.files.map((file) => <FileRow key={file.path} patchId={patch.id} file={file} isSelected={selected?.path === file.path} choose={choose} />)
@@ -508,14 +731,17 @@ const PatchSection = memo(function PatchSection({ patch, selected, choose }: { p
 });
 
 const PatchRow = memo(
-    function PatchRow({ patch, isSelected, choose }: { patch: StGitViewRow; isSelected: boolean; choose: Choose }) {
+    function PatchRow({ patch, isSelected, choose, patchNames }: { patch: StGitViewRow; isSelected: boolean; choose: Choose; patchNames: boolean }) {
         const section = patch.kind === "H" ? "history" : patch.kind === "+" ? "applied" : patch.kind === "-" ? "popped" : patch.kind === "I" ? "index" : "work-tree";
+        // The rows that `{` and `}` move between
+        const group = patch.status === "!" ? "hidden" : section;
         const description = rowDescription(patch);
         const noMessage = hasNoMessage(patch);
         return (
             <tr
                 data-row="true"
                 data-patch-id={patch.id}
+                data-group={group}
                 data-expanded={patch.expanded}
                 className={`entry ${section}${patch.highlighted ? " highlighted" : ""}${isSelected ? " selected" : ""}`}
                 tabIndex={isSelected ? 0 : -1}
@@ -562,6 +788,11 @@ const PatchRow = memo(
                 </td>
                 <td className="symbol">{patch.status}</td>
                 <td className="name">
+                    {patchNames && patch.name !== undefined && (
+                        <span className="patch-name" title={patch.name}>
+                            {patch.name}
+                        </span>
+                    )}
                     {patch.empty && <span className="tag empty">empty</span>}
                     {noMessage && <span className="tag no-message">no message</span>}
                     {description}
@@ -570,7 +801,8 @@ const PatchRow = memo(
             </tr>
         );
     },
-    (previous, next) => previous.choose === next.choose && previous.isSelected === next.isSelected && samePatchHeader(previous.patch, next.patch),
+    (previous, next) =>
+        previous.choose === next.choose && previous.isSelected === next.isSelected && previous.patchNames === next.patchNames && samePatchHeader(previous.patch, next.patch),
 );
 
 const FileRow = memo(function FileRow({ patchId, file, isSelected, choose }: { patchId: string; file: ViewFile; isSelected: boolean; choose: Choose }) {

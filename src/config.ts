@@ -6,6 +6,7 @@ import * as vscode from "vscode";
 import { workspace } from "vscode";
 import { log } from "./extension";
 import { getStGitVersion } from "./git";
+import type { StGitIndexPosition } from "./stgit-webview";
 
 class StGitConfig {
     static instance: StGitConfig | null = null;
@@ -13,6 +14,9 @@ class StGitConfig {
     gitExecutable = "git";
     stgitExecutable = "stg";
     showUnknownFiles = false;
+    showPatchNames = false;
+    showIgnoredFiles = false;
+    indexPosition: StGitIndexPosition = "middle";
     openLocation: "current" | "group1" | "group2" | "group3" | "group4" | "group5" | "group6" | "group7" | "group8" | "group9" | "beside" | "leftmost" | "rightmost" = "rightmost";
 
     private readonly configChanged = new vscode.EventEmitter<void>();
@@ -44,6 +48,9 @@ class StGitConfig {
         this.gitExecutable = config.get("gitExecutable") ?? "git";
         this.stgitExecutable = config.get("stgitExecutable") ?? "stg";
         this.showUnknownFiles = config.get("showUnknownFiles", false);
+        this.showPatchNames = config.get("showPatchNames", false);
+        this.showIgnoredFiles = config.get("showIgnoredFiles", false);
+        this.indexPosition = config.get("indexPosition", "middle");
         this.openLocation = config.get("openLocation", "rightmost");
     }
 

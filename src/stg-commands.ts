@@ -69,8 +69,16 @@ export function editFromTemplate(patch: string): string[] {
     return ["edit", "--file", "-", "--", patch];
 }
 
-export function squash(message: string, patches: string[]): string[] {
-    return ["squash", "-m", message, ...patches];
+// The template that `stg squash` opens in an editor, with the messages of the patches in it, for squashFromTemplate
+// to take back
+export function squashTemplate(patches: string[]): string[] {
+    return ["squash", "--save-template", "-", "--", ...patches];
+}
+
+// Squashes the patches into one, which takes its author and message from the template on standard input, and its
+// name from the message unless given one
+export function squashFromTemplate(patches: string[], options: { name?: string } = {}): string[] {
+    return ["squash", ...(options.name ? ["-n", options.name] : []), "--file", "-", "--", ...patches];
 }
 
 export function deletePatches(patches: string[]): string[] {
@@ -87,6 +95,19 @@ export function push(): string[] {
 // Pops the top patch
 export function pop(): string[] {
     return ["pop"];
+}
+
+export function pushCount(count: number): string[] {
+    return ["push", "-n", String(count)];
+}
+
+// Pushes every unapplied patch that isn't hidden
+export function pushAll(): string[] {
+    return ["push", "-a"];
+}
+
+export function popCount(count: number): string[] {
+    return ["pop", "-n", String(count)];
 }
 
 export function pushPatches(patches: string[]): string[] {

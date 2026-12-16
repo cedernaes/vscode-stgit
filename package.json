@@ -38,6 +38,34 @@
                     "description": "Show unknown files in the StGit window. Note: this setting is the startup default; the visibility of unknown files can be toggled dynamically.",
                     "order": 1
                 },
+                "stgit.showPatchNames": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Show the name of each patch in the StGit window, before its description. Note: this setting is the startup default; `t n` toggles it.",
+                    "order": 1
+                },
+                "stgit.showIgnoredFiles": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Show the files that Git ignores in the Work Tree of the StGit window. Note: this setting is the startup default; `t i` toggles it.",
+                    "order": 1
+                },
+                "stgit.indexPosition": {
+                    "type": "string",
+                    "enum": [
+                        "top",
+                        "middle",
+                        "bottom"
+                    ],
+                    "enumDescriptions": [
+                        "Above the patches, below the history.",
+                        "Between the applied and the unapplied patches.",
+                        "Below all patches."
+                    ],
+                    "default": "middle",
+                    "description": "Where the StGit window shows the Index and Work Tree. Note: this setting is the startup default; `t w` moves them.",
+                    "order": 1
+                },
                 "stgit.stgitExecutable": {
                     "type": "string",
                     "default": "stg",
@@ -179,9 +207,19 @@
                 "title": "Open VSCode Diff Editor"
             },
             {
+                "command": "stgit.openFileInPatch",
+                "category": "StGit",
+                "title": "Open File as in Patch"
+            },
+            {
                 "command": "stgit.showDiff",
                 "category": "StGit",
                 "title": "Show Diff"
+            },
+            {
+                "command": "stgit.showDiffRange",
+                "category": "StGit",
+                "title": "Show Diff of a Range of Patches"
             },
             {
                 "command": "stgit.openDiff",
@@ -209,6 +247,21 @@
                 "title": "Show All StGit Commands"
             },
             {
+                "command": "stgit.openGuide",
+                "category": "StGit",
+                "title": "Open the User Guide"
+            },
+            {
+                "command": "stgit.runStGitCommand",
+                "category": "StGit",
+                "title": "Run a StGit Command"
+            },
+            {
+                "command": "stgit.runGitCommand",
+                "category": "StGit",
+                "title": "Run a Git Command"
+            },
+            {
                 "command": "stgit.toggleExpand",
                 "category": "StGit",
                 "title": "Toggle Expand"
@@ -217,6 +270,21 @@
                 "command": "stgit.toggleShowingUnknown",
                 "category": "StGit",
                 "title": "Toggle Showing Unknown Files"
+            },
+            {
+                "command": "stgit.toggleShowingPatchNames",
+                "category": "StGit",
+                "title": "Toggle Showing Patch Names"
+            },
+            {
+                "command": "stgit.toggleShowingIgnored",
+                "category": "StGit",
+                "title": "Toggle Showing Ignored Files"
+            },
+            {
+                "command": "stgit.cycleIndexPosition",
+                "category": "StGit",
+                "title": "Move the Index and Work Tree"
             },
             {
                 "command": "stgit.repair",
@@ -233,11 +301,6 @@
                 "command": "stgit.resolveConflict",
                 "category": "StGit",
                 "title": "Mark Merge Conflict as Resolved"
-            },
-            {
-                "command": "stgit.createBranch",
-                "category": "StGit",
-                "title": "Create Branch"
             },
             {
                 "command": "stgit.switchBranch",
@@ -303,6 +366,16 @@
                 "command": "stgit.popCurrentPatch",
                 "category": "StGit",
                 "title": "Pop Current Patch from Stack"
+            },
+            {
+                "command": "stgit.pushPatchCount",
+                "category": "StGit",
+                "title": "Push a Number of Patches"
+            },
+            {
+                "command": "stgit.popPatchCount",
+                "category": "StGit",
+                "title": "Pop a Number of Patches"
             },
             {
                 "command": "stgit.setHistorySize",
@@ -472,6 +545,16 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
+                "key": "ctrl+u shift+.",
+                "command": "stgit.pushPatchCount",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+u shift+,",
+                "command": "stgit.popPatchCount",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
                 "key": "shift+h",
                 "command": "stgit.setHistorySize",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
@@ -482,11 +565,6 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
-                "key": "ctrl+c shift+b",
-                "command": "stgit.createBranch",
-                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
-            },
-            {
                 "key": "shift+b",
                 "command": "stgit.switchBranch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
@@ -494,6 +572,11 @@
             {
                 "key": "f",
                 "command": "stgit.highlightFile",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+c enter",
+                "command": "stgit.openFileInPatch",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
@@ -597,13 +680,38 @@
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
+                "key": "shift+1",
+                "command": "stgit.runStGitCommand",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "ctrl+u shift+1",
+                "command": "stgit.runGitCommand",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
                 "key": "-",
                 "command": "stgit.navigateToParent",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
-                "key": "t",
+                "key": "t u",
                 "command": "stgit.toggleShowingUnknown",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "t n",
+                "command": "stgit.toggleShowingPatchNames",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "t i",
+                "command": "stgit.toggleShowingIgnored",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "t w",
+                "command": "stgit.cycleIndexPosition",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
@@ -634,6 +742,11 @@
             {
                 "key": "=",
                 "command": "stgit.showDiff",
+                "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
+            },
+            {
+                "key": "d r",
+                "command": "stgit.showDiffRange",
                 "when": "activeWebviewPanelId == stgit && !stgitEditing && !inQuickOpen && !terminalFocus && !inputFocus"
             },
             {
@@ -725,13 +838,15 @@
     },
     "scripts": {
         "vscode:prepublish": "npm run compile",
-        "compile": "tsc -p ./ && npm run compile:extension && npm run compile:tools && npm run compile:webview",
+        "compile": "tsc -p ./ && npm run compile:extension && npm run compile:tools && npm run compile:webview && npm run compile:docs",
         "compile:extension": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --minify --keep-names --sourcemap --outfile=out/extension.js",
         "compile:tools": "esbuild \"src/test/**/*.ts\" src/release.ts \"src/docs/screenshot/*.ts\" --bundle --platform=node --format=cjs --target=node20 --packages=external --sourcemap --outbase=src --outdir=out",
         "compile:webview": "tsc --noEmit -p tsconfig.webview.json && esbuild src/webview/index.tsx --bundle --platform=browser --format=iife --jsx=automatic --minify --target=es2020 --outdir=out/webview",
+        "compile:docs": "vitepress build docs",
+        "docs:dev": "vitepress dev docs --port 5181 --strictPort",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\" \"npm run compile:extension -- --watch\" \"npm run compile:tools -- --watch\"",
+        "watch": "concurrently -k \"tsc --watch -p ./\" \"tsc --noEmit --watch -p tsconfig.webview.json\" \"npm run watch:webview\" \"npm run compile:extension -- --watch\" \"npm run compile:tools -- --watch\" \"npm run docs:dev\"",
         "watch:webview": "vite",
         "pretest": "npm run compile && npm run lint && npm run test:grammar",
         "lint": "eslint src",
@@ -770,6 +885,7 @@
         "typescript": "npm:@typescript/typescript6@^6.0.2",
         "typescript-eslint": "^8.74.0",
         "vite": "^8.4.2",
+        "vitepress": "^2.0.0-alpha.21",
         "vscode-tmgrammar-test": "^0.1.3"
     },
     "overrides": {

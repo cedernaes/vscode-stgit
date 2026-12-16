@@ -4,6 +4,7 @@
 !LICENSE*
 !out/extension.js
 !out/webview/*
+!out/guide/**
 !package.json
 !README.md
 !syntaxes/*

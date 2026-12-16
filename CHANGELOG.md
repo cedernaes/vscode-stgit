@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Press `Ctrl+C Enter` on a file of a patch to open the file as that patch has it, read-only. On a file of the Index, it opens the staged version.
+- Press `Ctrl+U >` or `Ctrl+U <` to push or pop several patches at once, or all of them. Pick how many from a list, or type the number.
+- Press `{` or `}` to move to the start of the previous or next group of rows: history, applied, Index, Work Tree, unapplied or hidden.
+- Press `d r` to see one diff of a range of patches: from the marked patch, or the one at the cursor, to one you pick from a list.
+- Press `!` to run a StGit command, or `Ctrl+U !` for a Git command. The command starts with the names of the marked patches, or of the patch at the cursor (for Git, their commit IDs). Its output is in the "StGit Command" output.
+- A View menu (the eye button in the header of the StGit window) lists what the window can show, checked if it does, with the keys that toggle each.
+- Press `t n`, or use the View menu, to show the name of each patch before its description. The `stgit.showPatchNames` setting shows them from the start.
+- Press `t i`, or use the View menu, to list the files that Git ignores in the Work Tree. A folder that is ignored as a whole is one row. Press `i` on an ignored file to stage it anyway. The `stgit.showIgnoredFiles` setting lists them from the start.
+- Press `t w`, or use the View menu, to move the Index and Work Tree above the patches or below all of them, instead of between the applied and unapplied patches. The `stgit.indexPosition` setting chooses where they start.
+- A [user guide](https://cedernaes.github.io/vscode-stgit/) explains each feature and its keys. Run **StGit: Open the User Guide**, which `h` lists, to read it in VS Code, where clicking a key shows your own key for it in Keyboard Shortcuts.
+
+### Changed
+
+- Showing unknown files moved from `t` to `t u`, so that `t` starts the keys of the view options, as in stgit.el.
+- Switching branches with `Shift+B` takes uncommitted changes along to the other branch. It used to refuse while there were any. If the changes clash with the other branch, it offers to merge them into it.
+- Squashing patches with `Shift+S` lists the messages of the marked patches, all checked: uncheck those to leave out. The message editor then opens with the checked messages, to edit before squashing. It used to take the message of one of the patches, without editing.
+- Review mode takes up less room:
+    - The details of the patch are only as tall as their text, up to 40% of the StGit window instead of half of it.
+    - Drag the top edge of the details to make them taller or shorter. Double-click it to fit them to their text again.
+    - Leaving Review mode with `Ctrl+R` closes its diff beside the StGit window.
+
+### Removed
+
+- The **StGit: Create Branch** command and its key `Ctrl+C Shift+B`. Pick **Create new branch** in the list of `Shift+B` instead, which also takes uncommitted changes along now.
+
+### Fixed
+
+- Hidden patches are now listed with the unapplied patches, below the Work Tree. They used to be treated as applied, so the last hidden patch was taken for the top patch, and pop, commit and refresh acted on hidden patches.
+- Reverting changes with `U` is safer:
+    - Reverting a staged file no longer throws away the changes to it that weren't staged. If there are any, `U` reverts nothing and says so.
+    - `U` asks first, and says what will be lost.
+    - Reverting the whole Work Tree works while untracked files are shown, and leaves them alone.
+    - Reverting an untracked file moves it to the trash, or deletes it if there is no trash.
+
 ## [2.5.0] - 2026-12-15
 
 ### Fixed

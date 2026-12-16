@@ -6,6 +6,7 @@ import { ran } from "./recorder";
 const variants: { [name: string]: string[] } = {
     refresh: ["refresh", "refresh({ index })", "refresh({ patch })", "refresh({ index, patch })"],
     commit: ["commit", "commit({ count })"],
+    squashFromTemplate: ["squashFromTemplate", "squashFromTemplate({ name })"],
 };
 
 function allTests(suite: Mocha.Suite): Mocha.Test[] {

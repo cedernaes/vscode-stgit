@@ -96,6 +96,69 @@ body.vscode-reduce-motion .loading .progress {
     width: 100%;
     animation: none;
 }
+.view-menu {
+    position: relative;
+    display: inline-grid;
+}
+.view-menu .menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 2;
+    display: grid;
+    width: max-content;
+    max-width: calc(100vw - 20px);
+    padding: 4px 0;
+    color: var(--vscode-menu-foreground, var(--vscode-foreground));
+    background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+    border: 1px solid var(--vscode-menu-border, var(--vscode-widget-border, var(--vscode-panel-border)));
+    border-radius: 4px;
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+}
+.view-menu .menu button {
+    display: grid;
+    grid-template-columns: 18px 1fr auto;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px 3px 6px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+}
+.view-menu .menu button:is(:hover, :focus) {
+    color: var(--vscode-menu-selectionForeground, inherit);
+    background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+    outline: none;
+}
+.view-menu .menu :is(button, .group) {
+    white-space: nowrap;
+}
+.view-menu .menu .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* The heading of a group of choices, under a line */
+.view-menu .group {
+    display: flex;
+    justify-content: space-between;
+    gap: 2ch;
+    margin-top: 4px;
+    padding: 6px 10px 2px 28px;
+    border-top: 1px solid var(--vscode-menu-separatorBackground, var(--vscode-panel-border));
+    color: var(--vscode-descriptionForeground);
+}
+/* Plain text, without the box that VS Code draws around keys */
+.view-menu kbd {
+    padding: 0;
+    font: inherit;
+    color: var(--vscode-descriptionForeground);
+    background: none;
+    border: 0;
+    box-shadow: none;
+}
+.view-menu .menu button:is(:hover, :focus) kbd {
+    color: inherit;
+}
 .visually-hidden {
     position: absolute;
     width: 1px;
@@ -250,6 +313,9 @@ tr.highlighted:not(.selected) {
 .file[data-kind="T"] .symbol {
     color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-terminal-ansiBrightYellow));
 }
+.file[data-kind="I"] .symbol {
+    color: var(--vscode-gitDecoration-ignoredResourceForeground, var(--vscode-descriptionForeground));
+}
 .file[data-kind="X"] .symbol {
     color: var(--vscode-editorWarning-foreground, var(--vscode-terminal-ansiBrightYellow));
 }
@@ -298,8 +364,8 @@ tr.selected .mark {
     color: var(--vscode-button-foreground);
 }
 :root:has(.review-details) {
-    --stgit-review-height: 50vh;
-    scroll-padding-bottom: var(--stgit-review-height);
+    /* The height of the Review mode details, which the web view measures */
+    scroll-padding-bottom: var(--stgit-review-height, 40vh);
 }
 #root:has(.review-details) {
     display: flex;
@@ -325,10 +391,29 @@ tr.selected .mark {
     flex: 0 0 auto;
     flex-direction: column;
     box-sizing: border-box;
-    height: var(--stgit-review-height);
+    max-height: 40vh;
     margin-top: auto;
     border-top: 1px solid var(--vscode-focusBorder);
     background: var(--vscode-editor-background);
+}
+.review-sash {
+    position: absolute;
+    top: -2px;
+    left: 0;
+    right: 0;
+    z-index: 1;
+    height: 4px;
+    cursor: ns-resize;
+    touch-action: none;
+}
+/* Shown after a moment on hover, as VS Code shows its sashes */
+.review-sash:hover,
+.review-sash.dragging {
+    background: var(--vscode-sash-hoverBorder);
+    transition: background-color 0.1s ease-out 0.3s;
+}
+.review-sash.dragging {
+    transition: none;
 }
 .review-details h2 {
     margin: 0;
@@ -351,6 +436,17 @@ tr.selected .mark {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font: inherit;
+}
+/* As wide for every patch, so that the descriptions line up after it, as in stgit.el */
+.patch-name {
+    display: inline-block;
+    width: min(30ch, 35%);
+    margin-right: 1ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: bottom;
+    color: var(--vscode-descriptionForeground);
 }
 .review-totals {
     margin: 0.75em 0 0;

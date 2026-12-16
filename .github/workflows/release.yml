@@ -4,7 +4,8 @@ run-name: Release ${{ inputs.release_type }}
 # Cuts a release on demand: bumps the version, closes the "[Unreleased]"
 # changelog section, tags the release commit and publishes a GitHub release
 # with the changelog entries, GitHub's auto-generated notes and the .vsix. The
-# publish workflow then puts that same .vsix on the VS Code Marketplace.
+# publish workflow then puts that same .vsix on the VS Code Marketplace, and
+# the guide workflow puts the user guide of the release on GitHub Pages.
 on:
     workflow_dispatch:
         inputs:
@@ -146,3 +147,14 @@ jobs:
         with:
             tag: ${{ needs.release.outputs.tag }}
         secrets: inherit
+
+    guide:
+        needs: release
+        if: ${{ !inputs.dry_run }}
+        permissions:
+            contents: read
+            pages: write
+            id-token: write
+        uses: ./.github/workflows/guide.yml
+        with:
+            tag: ${{ needs.release.outputs.tag }}

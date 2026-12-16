@@ -93,6 +93,34 @@ export async function runCommand(command: Command, args: string[], opts?: RunOpt
     };
 }
 
+// A word for a POSIX shell, quoted unless it is safe as it is
+export function shellQuote(word: string): string {
+    return /^[\w./:@%+=,-]+$/.test(word) ? word : `'${word.replace(/'/g, "'\\''")}'`;
+}
+
+// Runs a command line in a shell, as a terminal would, and passes what it prints to `output` as it comes. Nothing it
+// runs can wait for a terminal that isn't there: an editor fails at once, and Git asks for no password.
+export async function runShellCommand(commandLine: string, cwd: string, output: (text: string) => void): Promise<CommandResult> {
+    logCommand(`Running ${commandLine} in a shell (cwd: ${JSON.stringify(cwd)})`);
+    const env = { ...process.env, GIT_EDITOR: "false", GIT_SEQUENCE_EDITOR: "false", GIT_TERMINAL_PROMPT: "0" };
+    const proc = spawn(commandLine, { cwd, env, shell: true, stdio: ["ignore", "pipe", "pipe"] });
+    const data: string[] = [];
+    const errorData: string[] = [];
+    proc.stdout.on("data", (chunk) => {
+        data.push(String(chunk));
+        output(String(chunk));
+    });
+    proc.stderr.on("data", (chunk) => {
+        errorData.push(String(chunk));
+        output(String(chunk));
+    });
+    const ecode = await new Promise<number>((resolve) => {
+        proc.on("close", (code) => resolve(code ?? 1));
+        proc.on("error", () => resolve(-1));
+    });
+    return { stdout: data.join(""), stderr: errorData.join("").trimEnd(), ecode };
+}
+
 /**
  * Simplified version of {@link runCommand} which just returns the captured
  * output.

@@ -1,0 +1,68 @@
+name: User guide
+
+# Builds the user guide and deploys it to GitHub Pages. The release workflow
+# calls it once the release is tagged, so that the guide on the web describes
+# the released extension, and it can also be dispatched by hand, such as to
+# deploy the guide of a release again.
+#
+# GitHub Pages must take the site from GitHub Actions: Settings > Pages >
+# Build and deployment > Source.
+on:
+    workflow_call:
+        inputs:
+            tag:
+                description: The release tag whose guide to deploy
+                type: string
+                required: true
+    workflow_dispatch:
+        inputs:
+            tag:
+                description: The release tag whose guide to deploy, e.g. v1.2.3
+                type: string
+                required: true
+
+permissions:
+    contents: read
+
+# One deployment at a time, in the order they were asked for
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: ${{ inputs.tag }}
+
+            - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - run: npm ci
+
+            # GitHub Pages serves the site of a repository under its name
+            - name: Build the guide
+              run: npx vitepress build docs --base "/${GITHUB_REPOSITORY#*/}/" --outDir out/pages
+
+            - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+              with:
+                  path: out/pages
+
+    deploy:
+        needs: build
+        # As the Marketplace gets only releases from main
+        if: ${{ github.ref == 'refs/heads/main' }}
+        runs-on: ubuntu-latest
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        permissions:
+            pages: write
+            id-token: write
+        steps:
+            - id: deployment
+              uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

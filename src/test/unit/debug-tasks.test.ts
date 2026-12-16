@@ -81,4 +81,33 @@ suite("Extension debug tasks", () => {
             rmSync(cacheDir, { recursive: true, force: true });
         }
     });
+
+    test("shows the user guide from the VitePress dev server of the watch task when running the extension", async function () {
+        this.timeout(60000);
+        const root = path.resolve(__dirname, "../../..");
+        const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"));
+        assert.match(manifest.scripts.watch, /"npm run docs:dev"/);
+        const launches = readConfig("launch.json").configurations as { name: string; env?: Record<string, string> }[];
+        const servers = new Set(launches.filter((launch) => launch.name.startsWith("Run Extension")).map((launch) => launch.env?.STGIT_GUIDE_DEV_SERVER));
+        assert.strictEqual(servers.size, 1);
+        const [url] = servers;
+        assert.match(manifest.scripts["docs:dev"], new RegExp(`--port ${new URL(url!).port} --strictPort`));
+
+        // A server of its own on a free port, as the watch task may be running, with a cache of its own
+        const { createServer, resolveConfig } = await import("vitepress");
+        const docs = path.join(root, "docs");
+        const config = await resolveConfig(docs, "serve", "development");
+        config.cacheDir = mkdtempSync(path.join(os.tmpdir(), "stgit-vitepress-"));
+        const server = await createServer(docs, { port: 0, strictPort: false }, undefined, config);
+        await server.listen();
+        try {
+            const page = await (await fetch(new URL("guide/patches.html?appearance=light", server.resolvedUrls!.local[0]))).text();
+            // The page reloads as the guide changes, and takes the theme of VS Code
+            assert.match(page, /<script type="module" src="\/@vite\/client"><\/script>/);
+            assert.match(page, /localStorage\.setItem\("vitepress-theme-appearance", appearance\)/);
+        } finally {
+            await server.close();
+            rmSync(config.cacheDir, { recursive: true, force: true });
+        }
+    });
 });

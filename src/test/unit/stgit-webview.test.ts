@@ -15,7 +15,8 @@ import {
     stgitWebviewDevServerHtml,
     stgitWebviewHtml,
 } from "@/stgit-webview";
-import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewState, StGitWebviewMessage, StGitWebviewState } from "@/stgit-webview";
+import type { StGitChangeKind, StGitNavigation, StGitViewFile, StGitViewRow, StGitViewState, StGitWebviewMessage, StGitWebviewState } from "@/stgit-webview";
+import { fileStatus, rowDescription } from "@/webview/describe";
 
 async function until(condition: () => boolean) {
     for (let attempt = 0; attempt < 30; attempt++) {
@@ -249,8 +250,9 @@ suite("StGit view snapshots", () => {
         const saved: Required<StGitWebviewState> = {
             cursor: { selected: { patchId: "P:patch-a", path: "patch-a/first.ts" }, selectionVersion: 4 },
             scrollY: 140,
+            reviewHeight: 180,
         };
-        const { cursor, scrollY } = saved;
+        const { cursor, scrollY, reviewHeight } = saved;
         const onHeader = { selected: { patchId: "P:patch-a" }, selectionVersion: 4 };
         const onEmptyList = { selected: { patchId: "P:patch-a", emptyList: true }, selectionVersion: 4 };
         assert.deepStrictEqual(parseStGitWebviewState(JSON.parse(JSON.stringify(saved))), saved);
@@ -260,9 +262,11 @@ suite("StGit view snapshots", () => {
         assert.deepStrictEqual(parseStGitWebviewState(undefined), {});
         assert.deepStrictEqual(parseStGitWebviewState("scrollY"), {});
         assert.deepStrictEqual(parseStGitWebviewState({ scrollY: 60, filter: "from a newer version" }), { scrollY: 60 });
-        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: { patchId: 7 }, selectionVersion: 4 } }), { scrollY });
-        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: cursor.selected } }), { scrollY });
-        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140" }), { cursor });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: { patchId: 7 }, selectionVersion: 4 } }), { scrollY, reviewHeight });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, cursor: { selected: cursor.selected } }), { scrollY, reviewHeight });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, scrollY: "140" }), { cursor, reviewHeight });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, reviewHeight: "180px" }), { cursor, scrollY });
+        assert.deepStrictEqual(parseStGitWebviewState({ ...saved, reviewHeight: -1 }), { cursor, scrollY });
         // The commit message editor of older versions kept its caret and height here
         assert.deepStrictEqual(parseStGitWebviewState({ ...saved, composer: { selectionStart: 3, selectionEnd: 7, height: "260px" } }), saved);
     });
@@ -279,6 +283,7 @@ suite("StGit view snapshots", () => {
             { type: "select", patchId: "P:patch-a", emptyList: true, selectionVersion: 3 },
             { type: "setExpanded", patchId: "P:patch-a", expanded: false },
             { type: "fileMotion", patchId: "P:patch-a", motion: "previous", selectionVersion: 3 },
+            { type: "setIndexPosition", position: "top" },
             { type: "command", command: "stgit.repair" },
         ];
         for (const message of valid) {
@@ -296,6 +301,7 @@ suite("StGit view snapshots", () => {
             { type: "setExpanded", patchId: "P:patch-a", expanded: "true" },
             { type: "fileMotion", patchId: "P:patch-a", motion: "up", selectionVersion: 3 },
             { type: "fileMotion", motion: "next", selectionVersion: 3 },
+            { type: "setIndexPosition", position: "left" },
             { type: "command", command: "workbench.action.terminal.new" },
             { type: "command" },
         ];
@@ -491,6 +497,10 @@ suite("StGit webview", () => {
             render();
             await until(() => !!button("Update"));
             assert.ok(button("Editing the commit message below"));
+            state.editing = { kind: "squash" };
+            render();
+            await until(() => !!button("Squash"));
+            assert.ok(button("Writing the squashed patch's message below"));
         } finally {
             dom.window.close();
         }
@@ -1000,6 +1010,18 @@ suite("StGit webview", () => {
         assert.match(review.when, /!stgitEditing/);
     });
 
+    test("keeps t for the view options, which follow it as in stgit.el", () => {
+        const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
+        const shortcuts: { key: string; command: string }[] = manifest.contributes.keybindings;
+        const keys = Object.fromEntries(shortcuts.filter((binding) => binding.key.startsWith("t")).map((binding) => [binding.key, binding.command]));
+        assert.deepStrictEqual(keys, {
+            "t u": "stgit.toggleShowingUnknown",
+            "t n": "stgit.toggleShowingPatchNames",
+            "t i": "stgit.toggleShowingIgnored",
+            "t w": "stgit.cycleIndexPosition",
+        });
+    });
+
     test("Escape cancels the webview composer without invoking patch actions", () => {
         const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8"));
         const bindings = manifest.contributes.keybindings.filter((binding: { key: string; command: string; when?: string }) => {
@@ -1040,6 +1062,33 @@ suite("StGit webview", () => {
             }),
         });
         dom.window.HTMLElement.prototype.scrollIntoView = () => undefined;
+        dom.window.Element.prototype.setPointerCapture = () => undefined;
+        // jsdom has no layout, so an element only resizes when a test says so with resize()
+        const resizeObservers = new Set<() => void>();
+        Object.defineProperty(dom.window, "ResizeObserver", {
+            value: class {
+                private readonly notify: () => void;
+                constructor(callback: (entries: [], observer: unknown) => void) {
+                    this.notify = () => callback([], this);
+                }
+                observe() {
+                    resizeObservers.add(this.notify);
+                }
+                disconnect() {
+                    resizeObservers.delete(this.notify);
+                }
+            },
+        });
+        const resize = () => resizeObservers.forEach((notify) => notify());
+        // Drags the top edge of the Review mode details from one height of the pointer to the others
+        const dragReviewSash = (...clientYs: number[]) => {
+            const sash = dom.window.document.querySelector(".review-sash")!;
+            const pointer = (type: string, clientY: number) =>
+                sash.dispatchEvent(new dom.window.PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientY }));
+            pointer("pointerdown", clientYs[0]);
+            clientYs.slice(1).forEach((clientY) => pointer("pointermove", clientY));
+            pointer("pointerup", clientYs.at(-1)!);
+        };
         dom.window.eval(readFileSync(path.resolve(__dirname, "../../../out/webview/index.js"), "utf8"));
         await until(() => messages.some((message) => message.type === "ready"));
         const render = (state: StGitViewState) => {
@@ -1053,7 +1102,7 @@ suite("StGit webview", () => {
             dom.window.dispatchEvent(new dom.window.MessageEvent("message", { data: { type: "fileMotionFinished", selectionVersion } }));
         };
         const selectedRow = () => dom.window.document.querySelector<HTMLTableRowElement>('tr[aria-selected="true"]');
-        return { dom, document: dom.window.document, messages, view, render, selectedRow, navigate, finishFileMotion };
+        return { dom, document: dom.window.document, messages, view, render, selectedRow, navigate, finishFileMotion, resize, dragReviewSash };
     }
 
     test("shows line counts only in the review overview and preserves the totals while navigating files", async () => {
@@ -1153,11 +1202,151 @@ suite("StGit webview", () => {
         }
     });
 
+    test("leaves the key after Ctrl+C to VS Code, which takes Ctrl+C Enter for opening the file as the patch has it", async () => {
+        const webview = await openWebview(undefined);
+        const file = { path: "file.txt", kind: "M" as const, srcMode: "100644", destMode: "100644", highlighted: false };
+        const commands = () => webview.messages.filter((message) => message.type === "command").length;
+        try {
+            webview.render({
+                branch: "feature/chords",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "P:first", path: "file.txt" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [{ id: "P:first", kind: "+", status: "+", title: "First", expanded: true, marked: false, empty: false, highlighted: false, files: [file] }],
+            });
+            await until(() => webview.selectedRow()?.dataset.path === "file.txt");
+            webview.selectedRow()!.focus();
+            pressKey(webview.dom, "Control", { ctrlKey: true });
+            pressKey(webview.dom, "c", { ctrlKey: true });
+            assert.strictEqual(pressKey(webview.dom, "Enter"), false, "VS Code gets the Enter of Ctrl+C Enter");
+            assert.strictEqual(commands(), 0, "the file is not opened as Enter opens it");
+
+            assert.strictEqual(pressKey(webview.dom, "Enter"), true);
+            assert.deepStrictEqual(webview.messages.at(-1), { type: "command", command: "stgit.toggleExpand" });
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("keeps the selected row clear of the Review mode details, however tall their text makes them", async () => {
+        const webview = await openWebview(undefined);
+        const { document } = webview;
+        const host: StGitViewState = {
+            branch: "feature/review",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:first" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [{ id: "P:first", kind: "+", status: "+", title: "First", expanded: false, marked: false, empty: false, highlighted: false, files: [] }],
+        };
+        let detailsHeight = 120;
+        const getBoundingClientRect = webview.dom.window.HTMLElement.prototype.getBoundingClientRect;
+        webview.dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+            return this.classList.contains("review-details") ? ({ height: detailsHeight } as DOMRect) : getBoundingClientRect.call(this);
+        };
+        const scrollPadding = () => document.documentElement.style.getPropertyValue("--stgit-review-height");
+        try {
+            webview.render(host);
+            await until(() => !!webview.selectedRow());
+            assert.strictEqual(scrollPadding(), "");
+
+            webview.render({ ...host, review: { patchId: "P:first", text: "First" } });
+            await until(() => !!document.querySelector(".review-details"));
+            assert.strictEqual(scrollPadding(), "120px");
+
+            detailsHeight = 80;
+            webview.resize();
+            assert.strictEqual(scrollPadding(), "80px", "the padding follows the details when their text changes");
+
+            webview.render(host);
+            await until(() => !document.querySelector(".review-details"));
+            assert.strictEqual(scrollPadding(), "");
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("the Review mode details can be dragged taller or shorter, and fit their text again on a double-click", async () => {
+        const webview = await openWebview(undefined);
+        const { document } = webview;
+        const host: StGitViewState = {
+            branch: "feature/review",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:first" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [{ id: "P:first", kind: "+", status: "+", title: "First", expanded: false, marked: false, empty: false, highlighted: false, files: [] }],
+        };
+        const reviewing = { ...host, review: { patchId: "P:first", text: "First" } };
+        // A window 500 pixels high, with details that fit their text in 120, under a heading 20 high
+        Object.defineProperty(webview.dom.window, "innerHeight", { value: 500 });
+        const getBoundingClientRect = webview.dom.window.HTMLElement.prototype.getBoundingClientRect;
+        webview.dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+            if (this.classList.contains("review-details")) {
+                return { height: parseFloat(this.style.height) || 120 } as DOMRect;
+            }
+            return this.id === "review-heading" ? ({ height: 20 } as DOMRect) : getBoundingClientRect.call(this);
+        };
+        const details = () => document.querySelector<HTMLElement>(".review-details");
+        try {
+            webview.render(reviewing);
+            await until(() => !!document.querySelector(".review-sash"));
+            const row = webview.selectedRow();
+            row?.focus();
+            assert.strictEqual(details()!.style.height, "", "the details start out as tall as their text");
+
+            webview.dragReviewSash(300, 250);
+            await until(() => details()!.style.height === "170px");
+            assert.strictEqual(webview.view.saved && (webview.view.saved as StGitWebviewState).reviewHeight, 170);
+            assert.strictEqual(document.activeElement, row, "the selected row keeps the keyboard");
+
+            webview.dragReviewSash(300, 1000);
+            await until(() => details()!.style.height === "20px");
+            webview.dragReviewSash(300, -1000);
+            await until(() => details()!.style.height === "450px");
+            assert.strictEqual(details()!.style.maxHeight, "90vh", "the details leave a tenth of the window to the patches");
+
+            const sash = document.querySelector(".review-sash")!;
+            sash.dispatchEvent(new webview.dom.window.PointerEvent("pointermove", { bubbles: true, clientY: 200 }));
+            await new Promise((resolve) => setTimeout(resolve, 20));
+            assert.strictEqual(details()!.style.height, "450px", "moving the pointer after the drag changes nothing");
+
+            webview.render(host);
+            await until(() => !details());
+            webview.render(reviewing);
+            await until(() => !!details());
+            assert.strictEqual(details()!.style.height, "450px", "the height is kept when Review mode starts again");
+
+            document.querySelector(".review-sash")!.dispatchEvent(new webview.dom.window.MouseEvent("dblclick", { bubbles: true }));
+            await until(() => details()!.style.height === "");
+            await until(() => (webview.view.saved as StGitWebviewState).reviewHeight === undefined);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
     test("a recreated webview restores the cursor, scroll position and commit message bar", async () => {
         // Required<> keeps a newly added saved field from compiling until this scenario changes it and sees it restored.
         const expected: Required<StGitWebviewState> = {
             cursor: { selected: { patchId: "P:patch-b", path: "patch-b/second.ts" }, selectionVersion: 1 },
             scrollY: 140,
+            reviewHeight: 100,
         };
         const file = (name: string): StGitViewFile => ({ path: name, kind: "M", srcMode: "100644", destMode: "100644", highlighted: false });
         const row = { kind: "+" as const, status: "+" as const, expanded: true, marked: false, empty: false, highlighted: false, files: [] };
@@ -1188,6 +1377,12 @@ suite("StGit webview", () => {
         };
         try {
             const first = await open(undefined, host);
+            // jsdom has no layout, so the details start out 0 pixels high
+            first.render({ ...host, review: { patchId: "I:", text: "" } });
+            await until(() => !!first.document.querySelector(".review-sash"));
+            first.dragReviewSash(300, 200);
+            first.render(host);
+            await until(() => !first.document.querySelector(".review-details"));
             first.document.querySelector<HTMLTableRowElement>('tr[data-path="patch-b/second.ts"]')!.click();
             first.dom.window.scrollTo(0, 140);
             host.editing = { kind: "edit" };
@@ -1474,12 +1669,118 @@ suite("StGit webview", () => {
                 fileCounts: {},
                 rows: [],
             });
-            await until(() => document.querySelectorAll("header button").length === 4);
+            await until(() => document.querySelectorAll("header button").length === 5);
             assert.deepStrictEqual(hiddenButtons(600), []);
             assert.deepStrictEqual(hiddenButtons(340), ["Reload status", "Refresh patch", "New patch"]);
         } finally {
             dom.window.close();
         }
+    });
+
+    test("the View menu shows the view options, toggles them and closes on Escape", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, document, messages } = webview;
+        const button = () => document.querySelector<HTMLButtonElement>('header button[aria-label="View options"]');
+        const menu = () => document.querySelector("[role=menu]");
+        try {
+            webview.render({
+                branch: "feature/view",
+                submodule: "",
+                notice: "",
+                noticeCommand: "",
+                selected: { patchId: "" },
+                selectionVersion: 0,
+                loading: false,
+                editing: null,
+                review: null,
+                fileCounts: {},
+                rows: [],
+                view: { unknownFiles: true, patchNames: false, ignoredFiles: false, indexPosition: "middle" },
+            });
+            await until(() => !!button());
+            assert.strictEqual(menu(), null);
+            button()!.click();
+            await until(() => !!menu());
+            assert.strictEqual(button()!.getAttribute("aria-expanded"), "true");
+            const items = [...document.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]")];
+            assert.deepStrictEqual(
+                items.map((item) => [item.querySelector(".label")?.textContent, item.querySelector("kbd")?.textContent, item.getAttribute("aria-checked")]),
+                [
+                    ["Unknown files", "t u", "true"],
+                    ["Patch names", "t n", "false"],
+                    ["Ignored files", "t i", "false"],
+                ],
+            );
+            const positions = [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")];
+            assert.deepStrictEqual(
+                positions.map((item) => [item.querySelector(".label")?.textContent, item.getAttribute("aria-checked")]),
+                [
+                    ["Above the patches", "false"],
+                    ["Between applied and unapplied", "true"],
+                    ["Below all patches", "false"],
+                ],
+            );
+            await until(() => document.activeElement === items[0]);
+            items[0].click();
+            assert.deepStrictEqual(messages.at(-1), { type: "command", command: "stgit.toggleShowingUnknown" });
+            assert.ok(menu(), "the menu stays open, for the next option");
+            positions[2].click();
+            assert.deepStrictEqual(messages.at(-1), { type: "setIndexPosition", position: "bottom" });
+            items[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+            assert.strictEqual(document.activeElement, positions[2], "the arrow keys go around the options and the positions");
+            items[0].dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            await until(() => !menu());
+            assert.strictEqual(document.activeElement, button());
+        } finally {
+            dom.window.close();
+        }
+    });
+
+    test("shows the names of patches before their descriptions while the view option is on", async () => {
+        const webview = await openWebview(undefined);
+        const { document } = webview;
+        const row = { marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const state = (patchNames: boolean): StGitViewState => ({
+            branch: "feature/names",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:a-patch" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:commit", kind: "H", title: "A commit" },
+                { ...row, id: "P:a-patch", kind: "+", status: ">", title: "A patch", name: "a-patch" },
+                { ...row, id: "W:", kind: "W", title: "" },
+            ],
+            view: { unknownFiles: false, patchNames, ignoredFiles: false, indexPosition: "middle" },
+        });
+        const names = () => [...document.querySelectorAll(".patch-name")].map((name) => [name.closest("tr")?.dataset.patchId, name.textContent, name.getAttribute("title")]);
+        try {
+            webview.render(state(false));
+            await until(() => !!webview.selectedRow());
+            assert.deepStrictEqual(names(), []);
+            webview.render(state(true));
+            await until(() => names().length > 0);
+            assert.deepStrictEqual(names(), [["P:a-patch", "a-patch", "a-patch"]]);
+            assert.strictEqual(document.querySelector('tr[data-patch-id="P:a-patch"] .name')?.textContent, "a-patchA patch");
+            webview.render(state(false));
+            await until(() => names().length === 0);
+        } finally {
+            webview.dom.window.close();
+        }
+    });
+
+    test("says which files the Work Tree lists besides the changed ones, and calls an ignored file ignored", () => {
+        const workTree: StGitViewRow = { id: "W:", kind: "W", title: "", expanded: true, marked: false, empty: false, highlighted: false, files: [] };
+        assert.strictEqual(rowDescription({ ...workTree }), "Work Tree");
+        assert.strictEqual(rowDescription({ ...workTree, untracked: true }), "Work Tree [+untracked]");
+        assert.strictEqual(rowDescription({ ...workTree, ignored: true }), "Work Tree [+ignored]");
+        assert.strictEqual(rowDescription({ ...workTree, untracked: true, ignored: true }), "Work Tree [+untracked +ignored]");
+        assert.strictEqual(fileStatus({ path: "build/", kind: "I", srcMode: "000000", destMode: "000000", highlighted: false }), "Ignored");
     });
 
     test("describes each changed file from what Git reports about it", async () => {
@@ -1920,6 +2221,59 @@ suite("StGit webview", () => {
         }
     });
 
+    test("{ and } move to the start of the previous and next groups of rows", async () => {
+        const webview = await openWebview(undefined);
+        const { dom, messages } = webview;
+        const row = { title: "", marked: false, empty: false, highlighted: false, expanded: false, files: [] };
+        const state: StGitViewState = {
+            branch: "feature/groups",
+            submodule: "",
+            notice: "",
+            noticeCommand: "",
+            selected: { patchId: "P:b", path: "b.ts" },
+            selectionVersion: 0,
+            loading: false,
+            editing: null,
+            review: null,
+            fileCounts: {},
+            rows: [
+                { ...row, id: "H:one", kind: "H" },
+                { ...row, id: "H:two", kind: "H" },
+                { ...row, id: "P:a", kind: "+", status: "+" },
+                { ...row, id: "P:b", kind: "+", status: ">", expanded: true, files: [{ path: "b.ts", kind: "M", srcMode: "100644", destMode: "100644", highlighted: false }] },
+                { ...row, id: "I:", kind: "I" },
+                { ...row, id: "W:", kind: "W" },
+                { ...row, id: "P:c", kind: "-", status: "-" },
+                { ...row, id: "P:d", kind: "-", status: "-" },
+                { ...row, id: "P:hidden", kind: "-", status: "!" },
+            ],
+        };
+        // Presses each key and waits for the cursor to reach the row given after it
+        const press = async (...steps: ["{" | "}", string][]) => {
+            for (const [key, expected] of steps) {
+                pressKey(dom, key, { shiftKey: true });
+                await until(() => webview.selectedRow()?.dataset.patchId === expected && !webview.selectedRow()?.dataset.path);
+            }
+        };
+        try {
+            webview.render(state);
+            await until(() => !!webview.selectedRow());
+            webview.selectedRow()?.focus();
+            // From a file, to the start of its group
+            await press(["{", "P:a"]);
+            assert.deepStrictEqual(messages.at(-1), { type: "select", patchId: "P:a", selectionVersion: 1 });
+            await press(["{", "H:one"]);
+            const sent = messages.length;
+            await press(["{", "H:one"]);
+            assert.strictEqual(messages.length, sent, "there is no group above the first");
+            await press(["}", "P:a"], ["}", "I:"], ["}", "W:"], ["}", "P:c"], ["}", "P:hidden"], ["}", "P:hidden"]);
+            assert.strictEqual(messages.length, sent + 5, "there is no group below the last");
+            await press(["{", "P:c"], ["{", "W:"]);
+        } finally {
+            dom.window.close();
+        }
+    });
+
     test("paging moves and scrolls by a page without changing levels", async () => {
         const webview = await openWebview(undefined);
         const { dom, document, view, messages } = webview;
@@ -2001,9 +2355,9 @@ suite("StGit webview", () => {
         // How each state holder in App.tsx survives VS Code recreating the webview. New state fails this test until it is listed here;
         // saved state must also be added to StGitWebviewState, which the recreation test above then refuses to compile without.
         const survival = {
-            saved: ["selected", "selectedRef", "selectionVersion"],
+            saved: ["selected", "selectedRef", "selectionVersion", "reviewHeight"],
             host: ["state", "currentState"],
-            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion"],
+            transient: ["restoring", "focusOrigin", "pendingNavigation", "pendingFileMotion", "menuOpen", "container", "reviewDetails", "drag", "dragging", "afterCtrlC"],
         };
         const file = path.resolve(__dirname, "../../../src/webview/App.tsx");
         const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

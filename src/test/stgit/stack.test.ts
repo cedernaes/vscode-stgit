@@ -28,6 +28,23 @@ suite("Moving through the stack", () => {
         assert.strictEqual(repo.exists("three"), false);
     });
 
+    test("pushCount pushes that many patches, and pushAll every one but the hidden ones", () => {
+        const repo = stack("one", "two", "three", "four");
+        repo.stg(["pop", "-a"]);
+        repo.stg(["hide", "four"]);
+        repo.stg(stg.pushCount(2));
+        assert.deepStrictEqual(repo.applied(), ["one", "two"]);
+        repo.stg(stg.pushAll());
+        assert.deepStrictEqual(repo.applied(), ["one", "two", "three"]);
+    });
+
+    test("popCount pops that many patches from the top", () => {
+        const repo = stack("one", "two", "three");
+        repo.stg(stg.popCount(2));
+        assert.deepStrictEqual(repo.applied(), ["one"]);
+        assert.deepStrictEqual(repo.unapplied(), ["two", "three"]);
+    });
+
     test("pushPatches pushes the patches in the order given", () => {
         const repo = stack("one", "two", "three");
         repo.stg(["pop", "-a"]);

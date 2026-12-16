@@ -1,0 +1,17 @@
+/* A key, as the Key component shows it */
+.vp-doc kbd {
+    padding: 1px 5px;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 4px;
+    background-color: var(--vp-c-bg-soft);
+    font-family: var(--vp-font-family-mono);
+    font-size: 0.85em;
+    white-space: nowrap;
+}
+/* A key that opens its command in Keyboard Shortcuts */
+.vp-doc a.command-keys {
+    text-decoration: none;
+}
+.vp-doc a.command-keys:hover kbd {
+    border-color: var(--vp-c-brand-1);
+}

@@ -7,8 +7,9 @@ import { window } from "vscode";
 import { registerStGitConfig } from "./config";
 import { registerDiffMode } from "./diff-mode";
 import { registerDiffProvider } from "./diff-provider";
+import { registerGuide } from "./guide";
 import { MessageEditor } from "./message-editor";
-import { registerStGitMode } from "./stgit";
+import { registerStGitMode, stgitWindow } from "./stgit";
 
 class StgitExtension {
     static instance: StgitExtension | null;
@@ -66,6 +67,8 @@ export function info(msg: string) {
 // system, so the tests make their editors with the extension's MessageEditor rather than with a copy of the module.
 export interface TestApi {
     MessageEditor: typeof MessageEditor;
+    stgitWindow: typeof stgitWindow;
+    guide: ReturnType<typeof registerGuide>;
 }
 
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
@@ -74,6 +77,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     registerDiffProvider(context);
     registerDiffMode(context);
     registerStGitMode(context);
+    const guide = registerGuide(context);
     log("StGit extension activated");
-    return context.extensionMode === vscode.ExtensionMode.Test ? { MessageEditor } : undefined;
+    return context.extensionMode === vscode.ExtensionMode.Test ? { MessageEditor, stgitWindow, guide } : undefined;
 }
